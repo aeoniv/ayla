@@ -74,10 +74,23 @@ export interface CoachResult {
 }
 
 // ---- delivery-service ----------------------------------------------------
-export const authTelegram = (initData: string) =>
-  req<AuthResponse>(DELIVERY, "/auth/telegram", {
-    method: "POST", body: JSON.stringify({ init_data: initData }),
-  });
+export const authTelegram = async (initData: string, retries = 2): Promise<AuthResponse> => {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await req<AuthResponse>(DELIVERY, "/auth/telegram", {
+        method: "POST",
+        body: JSON.stringify({ init_data: initData }),
+      });
+    } catch (err) {
+      lastError = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastError;
+};
 
 export const getFeed = () => req<FeedItem[]>(DELIVERY, "/feed");
 

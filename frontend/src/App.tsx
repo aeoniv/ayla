@@ -21,18 +21,50 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [view, setView] = useState<View>(DEV_OWNER ? { name: "author" } : { name: "feed" });
 
-  useEffect(() => {
-    if (DEV_OWNER) return;
+  const doAuth = async () => {
+    setAuthError(null);
+    setReady(false);
     initTelegram();
     const initData = getInitData();
-    if (!initData) { setAuthError("Open this app from inside Telegram."); return; }
-    authTelegram(initData)
-      .then((r) => { setSessionToken(r.session_token); setRole(r.role); setUserId(r.user_id); setReady(true); })
-      .catch((e) => setAuthError(String(e)));
+    if (!initData) {
+      setAuthError("Open this app from inside Telegram.");
+      return;
+    }
+    try {
+      const r = await authTelegram(initData);
+      setSessionToken(r.session_token);
+      setRole(r.role);
+      setUserId(r.user_id);
+      setReady(true);
+    } catch (e: any) {
+      console.error("Auth failed:", e);
+      setAuthError(String(e?.message || e));
+    }
+  };
+
+  useEffect(() => {
+    if (DEV_OWNER) return;
+    doAuth();
   }, []);
 
-  if (authError) return <div className="center">{authError}</div>;
-  if (!ready) return <div className="center">Signing in…</div>;
+  if (authError) {
+    return (
+      <div className="center">
+        <h2 style={{ margin: 0, fontSize: "20px" }}>Connection Issue</h2>
+        <p style={{ opacity: 0.8, fontSize: "14px", margin: "4px 0", maxWidth: "280px" }}>
+          {authError}
+        </p>
+        <button
+          className="practice"
+          style={{ marginTop: "12px", cursor: "pointer" }}
+          onClick={() => doAuth()}
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+  if (!ready) return <div className="center">Connecting to Hayla…</div>;
 
   if (view.name === "practice") {
     return (

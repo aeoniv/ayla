@@ -11,14 +11,7 @@ app = FastAPI(title="Hayla coaching-agent-service", version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "https://studio-3654876024-6b075.web.app",
-        "https://ayla-bot.web.app",
-        "https://ix64-hayla.web.app",
-        "https://ix64-hayla.firebaseapp.com",
-        "https://web.telegram.org",
-    ],
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$",
+    allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )

@@ -18,10 +18,15 @@ export default function Feed({ isOwner, userId, onOpenAdmin, onPractice }: Props
   const [walletOpen, setWalletOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  const loadFeed = () => {
+    setError(null);
     getFeed()
       .then((f) => { setItems(f); setActiveId(f[0]?.movement_id ?? null); })
       .catch((e) => setError(String(e)));
+  };
+
+  useEffect(() => {
+    loadFeed();
   }, []);
 
   // Vertical Reels-style: the card most in view becomes "active" (autoplays).
@@ -42,7 +47,17 @@ export default function Feed({ isOwner, userId, onOpenAdmin, onPractice }: Props
     return () => obs.disconnect();
   }, [items]);
 
-  if (error) return <div className="center">Could not load feed.<br />{error}</div>;
+  if (error) {
+    return (
+      <div className="center">
+        <h2 style={{ margin: 0, fontSize: "20px" }}>Could not load feed</h2>
+        <p style={{ opacity: 0.8, fontSize: "14px", margin: "4px 0", maxWidth: "280px" }}>{error}</p>
+        <button className="practice" style={{ marginTop: "12px", cursor: "pointer" }} onClick={loadFeed}>
+          Retry
+        </button>
+      </div>
+    );
+  }
   if (!items.length) return <div className="center">No movements yet.</div>;
 
   return (
