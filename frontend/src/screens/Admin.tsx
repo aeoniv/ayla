@@ -28,8 +28,8 @@ export default function Admin(
 
   const refresh = () => {
     getCatalog().then(setCat).catch((e) => setMsg("catalog: " + e));
-    getRevenue().then(setRev).catch(() => {});
-    getAdminUsers().then((r) => setUsers(r.users)).catch(() => {});
+    getRevenue().then(setRev).catch(() => { });
+    getAdminUsers().then((r) => setUsers(r.users)).catch(() => { });
   };
   useEffect(refresh, []);
 
@@ -501,7 +501,7 @@ function NewAvatar(
   { cat, busy, onAdd }: { cat: Catalog; busy: boolean; onAdd: (n: string, s: string) => void },
 ) {
   const [name, setName] = useState("");
-  const [style, setStyle] = useState("");
+  const [style, setStyle] = useState(cat.styles[0]?.style_id ?? "");
   return (
     <section className="form">
       <h4>New avatar</h4>
@@ -526,7 +526,7 @@ function NewMovement(
 ) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [style, setStyle] = useState("");
+  const [style, setStyle] = useState(cat.styles[0]?.style_id ?? "");
   const [price, setPrice] = useState(50);
   const [mode, setMode] = useState<AuthorMode>("studio");
   const [checkpoints, setCheckpoints] = useState("2,5,9,13");
@@ -601,8 +601,8 @@ function AddVariant(
   },
 ) {
   const [open, setOpen] = useState(false);
-  const [style, setStyle] = useState("");
-  const [avatar, setAvatar] = useState("");
+  const [style, setStyle] = useState(cat.styles[0]?.style_id ?? "");
+  const [avatar, setAvatar] = useState(cat.avatars[0]?.avatar_id ?? "");
   const [price, setPrice] = useState(20);
   const [teaser, setTeaser] = useState<File | null>(null);
   const [full, setFull] = useState<File | null>(null);

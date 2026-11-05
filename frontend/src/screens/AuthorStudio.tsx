@@ -362,6 +362,7 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
         <video
           ref={videoRef}
           className="author-video"
+          crossOrigin="anonymous"
           playsInline
           preload="metadata"
           onLoadedMetadata={onLoaded}

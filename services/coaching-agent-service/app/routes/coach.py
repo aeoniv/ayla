@@ -37,13 +37,14 @@ def coach_next(body: CoachNextRequest, user: SessionUser = Depends(current_user)
 
     # Ground the suggestion: only accept a movement id that actually exists and
     # was among the candidates; otherwise drop it rather than hallucinate.
-    candidate_ids = {c["movement_id"] for c in candidates}
+    candidate_names = {c["movement_id"]: c.get("name") for c in candidates if "movement_id" in c}
     suggested_movement = result["suggested_movement_id"]
-    if suggested_movement not in candidate_ids or not movement_exists(suggested_movement):
+    if suggested_movement not in candidate_names or not movement_exists(suggested_movement):
         suggested_movement = None
 
     suggested = SuggestedNext(
         movement_id=suggested_movement,
+        movement_name=candidate_names.get(suggested_movement) if suggested_movement else None,
         variant_id=result["suggested_variant_id"] if suggested_movement else None,
     )
 

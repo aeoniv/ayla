@@ -73,7 +73,7 @@ export interface AttemptResult {
 }
 export interface CoachResult {
   note: string;
-  suggested_next: { movement_id: string | null; variant_id: string | null };
+  suggested_next: { movement_id: string | null; movement_name?: string | null; variant_id: string | null };
   coaching_note_id: string;
   requested_custom_skin: string | null;
 }

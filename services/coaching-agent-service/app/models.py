@@ -11,6 +11,7 @@ class CoachNextRequest(BaseModel):
 
 class SuggestedNext(BaseModel):
     movement_id: str | None = None
+    movement_name: str | None = None
     variant_id: str | None = None
 
 

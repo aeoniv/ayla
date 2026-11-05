@@ -561,6 +561,16 @@ def delete_movement(movement_id: str, owner: SessionUser = Depends(require_owner
         gcs_delete(m["teaser_video_path"])
     if m.get("full_video_path"):
         gcs_delete(m["full_video_path"])
+    if m.get("reference_landmarks_path"):
+        gcs_delete(m["reference_landmarks_path"])
+
+    # Clean up per-style reference subcollection docs & blobs if present
+    if hasattr(ref, "collection"):
+        for rdoc in ref.collection("references").stream():
+            rd = rdoc.to_dict() or {}
+            if rd.get("landmarks_path"):
+                gcs_delete(rd["landmarks_path"])
+            rdoc.reference.delete()
 
     # Cascade delete all variants for this movement
     variants = (

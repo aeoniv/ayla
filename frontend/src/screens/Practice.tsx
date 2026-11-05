@@ -83,7 +83,10 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
     (async () => {
       try {
         const [full, cps] = await Promise.all([
-          getFullVideo(movementId), getCheckpoints(movementId, styleId),
+          getFullVideo(movementId),
+          getCheckpoints(movementId, styleId).catch(() => ({
+            movement_id: movementId, style_id: styleId, checkpoints: [],
+          })),
         ]);
         if (cancelled) return;
         setCheckpoints(cps.checkpoints);
@@ -179,7 +182,12 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
   // Begin requires a user gesture (Telegram webview blocks autoplay + camera).
   async function begin() {
     setGuided(true);
-    try { await refVideo.current?.play(); } catch { /* keep going */ }
+    const v = refVideo.current;
+    if (v) {
+      v.muted = false;
+      try { await v.play(); }
+      catch { v.muted = true; await v.play().catch(() => {}); }
+    }
     try {
       // Modest resolution/fps: the detector only needs ~256px input, and big
       // frames are what stall low-end phones.
@@ -204,7 +212,12 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
     }
     setGuided(false);
     camOk.current = false; // no camera, no gating, no scoring
-    try { await refVideo.current?.play(); } catch { /* keep going */ }
+    const v = refVideo.current;
+    if (v) {
+      v.muted = false;
+      try { await v.play(); }
+      catch { v.muted = true; await v.play().catch(() => {}); }
+    }
     setPhase("playing");
   }
 
@@ -226,7 +239,7 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
       <video
         ref={refVideo} className="avatar-fs" playsInline muted
         onTimeUpdate={onTimeUpdate}
-        onEnded={() => { if (!guided) setPhase("done"); }}
+        onEnded={() => { if (!guided || !camOk.current || checkpoints.length === 0) setPhase("done"); }}
       />
       <canvas ref={overlay} className="pose-overlay" />
       <video ref={camVideo} className="cam-src" playsInline muted />
@@ -313,7 +326,11 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
         <div className="coach">
           <h3>Your coach</h3>
           <p>{coach.note}</p>
-          {coach.suggested_next.movement_id && <p className="next">Try next: {coach.suggested_next.movement_id}</p>}
+          {coach.suggested_next.movement_id && (
+            <p className="next">
+              Try next: {coach.suggested_next.movement_name || coach.suggested_next.movement_id}
+            </p>
+          )}
           <button onClick={onExit}>Back to feed</button>
         </div>
       )}

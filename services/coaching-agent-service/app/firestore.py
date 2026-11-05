@@ -18,12 +18,7 @@ def db() -> firestore.Client:
 
 
 def recent_attempts(user_id: str, limit: int) -> list[dict]:
-    q = (
-        db().collection("attempts")
-        .where("user_id", "==", user_id)
-        .order_by("timestamp", direction="DESCENDING")
-        .limit(limit)
-    )
+    q = db().collection("attempts").where("user_id", "==", user_id)
     out = []
     for d in q.stream():
         r = d.to_dict()
@@ -35,7 +30,8 @@ def recent_attempts(user_id: str, limit: int) -> list[dict]:
             "region": r.get("region"),
             "timestamp": ts.isoformat() if ts else None,
         })
-    return out
+    out.sort(key=lambda x: x["timestamp"] or "", reverse=True)
+    return out[:limit]
 
 
 def watch_progress(user_id: str) -> list[dict]:

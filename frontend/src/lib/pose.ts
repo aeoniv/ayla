@@ -54,22 +54,31 @@ export async function initPoseImage(): Promise<void> {
 let lastTs = -1;
 export function detect(video: HTMLVideoElement, timestampMs: number): number[][] | null {
   if (!landmarker) return null;
-  // VIDEO mode requires strictly increasing timestamps.
-  const ts = Math.max(Math.floor(timestampMs), lastTs + 1);
-  lastTs = ts;
-  const res = landmarker.detectForVideo(video, ts);
-  const lms = res.landmarks?.[0];
-  if (!lms || lms.length < 33) return null;
-  return lms.map((l) => [l.x, l.y, l.z, l.visibility ?? 1]);
+  try {
+    // VIDEO mode requires strictly increasing timestamps.
+    const ts = Math.max(Math.floor(timestampMs), lastTs + 1);
+    lastTs = ts;
+    const res = landmarker.detectForVideo(video, ts);
+    const lms = res.landmarks?.[0];
+    if (!lms || lms.length < 33) return null;
+    return lms.map((l) => [l.x, l.y, l.z, l.visibility ?? 1]);
+  } catch {
+    return null;
+  }
 }
 
 /** Detect on the exact current frame of a (usually paused/seeked) video. */
 export function detectImage(video: HTMLVideoElement): number[][] | null {
   if (!imageLandmarker) return null;
-  const res = imageLandmarker.detect(video);
-  const lms = res.landmarks?.[0];
-  if (!lms || lms.length < 33) return null;
-  return lms.map((l) => [l.x, l.y, l.z, l.visibility ?? 1]);
+  try {
+    const res = imageLandmarker.detect(video);
+    const lms = res.landmarks?.[0];
+    if (!lms || lms.length < 33) return null;
+    return lms.map((l) => [l.x, l.y, l.z, l.visibility ?? 1]);
+  } catch (err) {
+    console.warn("detectImage failed:", err);
+    return null;
+  }
 }
 
 // Left<->right landmark index pairs for a horizontal mirror. Flipping X alone
