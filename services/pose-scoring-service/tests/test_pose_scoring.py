@@ -189,3 +189,12 @@ def test_build_checkpoints_rejects_duplicate_frames():
     assert [c["timestamp_seconds"] for c in out] == [0.0, 1.0]
     with pytest.raises(ValueError):
         build_checkpoints(seq, [0.9, 1.1])  # both resolve to the 1.0s frame
+
+
+def test_attempt_requires_every_checkpoint_once():
+    from app.pose import validate_attempt_indices
+
+    assert validate_attempt_indices([0, 1, 2], 3)
+    assert validate_attempt_indices([2, 0, 1], 3)  # order is not significant
+    for indices in ([0], [0, 0, 1], [0, 1, 3]):
+        assert not validate_attempt_indices(indices, 3)

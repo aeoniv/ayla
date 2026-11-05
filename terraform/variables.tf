@@ -26,6 +26,8 @@ variable "web_app_origins" {
   default = [
     "https://ayla-bot.web.app",
     "https://studio-3654876024-6b075.web.app",
+    "https://ix64-hayla.web.app",
+    "https://ix64-hayla.firebaseapp.com",
   ]
 }
 

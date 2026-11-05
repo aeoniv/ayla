@@ -272,6 +272,11 @@ def resolve_threshold(
     return DIFFICULTY[DEFAULT_DIFFICULTY]
 
 
+def validate_attempt_indices(indices: list[int], checkpoint_count: int) -> bool:
+    """Return whether an attempt contains every checkpoint exactly once."""
+    return len(indices) == checkpoint_count and set(indices) == set(range(checkpoint_count))
+
+
 # --- scoring math (pure numpy, unit-testable without cv2/mediapipe) ---------
 
 def compare_pose(ref_landmarks: list, att_landmarks: list, threshold: float = 75.0) -> dict:

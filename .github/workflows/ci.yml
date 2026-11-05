@@ -5,6 +5,19 @@ on:
   pull_request:
 
 jobs:
+  delivery-service-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/delivery-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt pytest
+      - run: pytest
+
   pose-scoring-tests:
     runs-on: ubuntu-latest
     defaults:
@@ -18,7 +31,20 @@ jobs:
       - run: pip install -r requirements.txt pytest
       - run: pytest
 
-  frontend-typecheck:
+  coaching-agent-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/coaching-agent-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt pytest
+      - run: pytest
+
+  frontend-check:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -30,3 +56,4 @@ jobs:
           node-version: "20"
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run build

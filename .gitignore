@@ -6,6 +6,8 @@
 node_modules/
 dist/
 *.log
+*.tsbuildinfo
+.firebase/
 
 # Python
 __pycache__/

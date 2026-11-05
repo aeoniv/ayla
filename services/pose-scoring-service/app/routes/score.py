@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from ..firestore import has_movement_entitlement, write_attempt
-from ..pose import NUM_LANDMARKS, sanity_check_pose, validate_pose
+from ..pose import NUM_LANDMARKS, sanity_check_pose, validate_attempt_indices, validate_pose
 from ..references import load_reference, store_reference
 from ..session import SessionUser, current_user
 
@@ -40,6 +40,15 @@ def _load(movement_id: str, style_id: str) -> tuple[dict, list[dict]]:
     if doc is None or blob is None:
         raise HTTPException(404, "no reference for this movement/style")
     return doc, blob.get("checkpoints", [])
+
+
+def _validate_attempt_indices(indices: list[int], checkpoint_count: int) -> None:
+    """Require one submitted pose for every checkpoint, in any order."""
+    if not validate_attempt_indices(indices, checkpoint_count):
+        raise HTTPException(
+            400,
+            "attempt must contain each checkpoint exactly once",
+        )
 
 
 # --- practice start: where to pause -----------------------------------------
@@ -201,6 +210,7 @@ def score_attempt(body: AttemptSubmit, user: SessionUser = Depends(current_user)
         raise HTTPException(404, "no reference for this movement/style")
     if not body.poses:
         raise HTTPException(400, "no poses submitted")
+    _validate_attempt_indices([p.index for p in body.poses], len(checkpoints))
 
     scores: list[float] = []
     region_penalty: dict[str, float] = {}
