@@ -192,6 +192,15 @@ function StudioTab(
         </div>
       )}
 
+      {cat && cat.movements.length === 0 && !creating && (
+        <div className="card-panel" style={{ textAlign: "center", padding: "36px 16px", marginTop: "12px" }}>
+          <p style={{ opacity: 0.8, fontSize: "14px", marginBottom: "16px" }}>No courses in your catalog yet.</p>
+          <button className="mini accent" style={{ padding: "10px 22px", fontSize: "14px" }} onClick={() => setCreating(true)}>
+            ＋ Create First Course
+          </button>
+        </div>
+      )}
+
       {cat?.movements.map((m) => (
         <div className="mv card-panel" key={m.movement_id}>
           {editingMovementId === m.movement_id ? (
