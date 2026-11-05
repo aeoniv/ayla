@@ -67,7 +67,9 @@ def catalog(owner: SessionUser = Depends(require_owner)):
         unlocks = var_unlocks.get(d.id, 0)
         variants_by_mv.setdefault(v.get("movement_id"), []).append({
             "variant_id": d.id,
+            "avatar_id": v.get("avatar_id", ""),
             "avatar_name": avatars.get(v.get("avatar_id"), ""),
+            "style_id": v.get("style_id", ""),
             "style_name": styles.get(v.get("style_id"), ""),
             "price_stars": price,
             "unlocks": unlocks,
@@ -88,6 +90,8 @@ def catalog(owner: SessionUser = Depends(require_owner)):
         movements.append({
             "movement_id": d.id,
             "name": m.get("name", ""),
+            "description": m.get("description", "") or "",
+            "style_id": m.get("style_id", "") or "",
             "style_name": styles.get(m.get("style_id"), ""),
             "price_stars": price,
             # "pending" means the movement can't be practiced yet — it needs
@@ -395,6 +399,15 @@ class CreateMovementRequest(BaseModel):
     checkpoint_seconds: list[float] | None = None  # omit/empty -> author via Studio
 
 
+class UpdateMovementRequest(BaseModel):
+    name: str | None = None
+    style_id: str | None = None
+    price_stars: int | None = None
+    description: str | None = None
+    teaser_path: str | None = None
+    full_path: str | None = None
+
+
 class CreateVariantRequest(BaseModel):
     movement_id: str
     style_id: str
@@ -402,6 +415,14 @@ class CreateVariantRequest(BaseModel):
     price_stars: int
     teaser_path: str
     full_path: str
+
+
+class UpdateVariantRequest(BaseModel):
+    style_id: str | None = None
+    avatar_id: str | None = None
+    price_stars: int | None = None
+    teaser_path: str | None = None
+    full_path: str | None = None
 
 
 @router.post("/upload-url")
@@ -479,6 +500,86 @@ async def create_movement(body: CreateMovementRequest, owner: SessionUser = Depe
             "reference_status": "pending" if checkpoints is None else "auto"}
 
 
+@router.patch("/movement/{movement_id}")
+async def update_movement(
+    movement_id: str,
+    body: UpdateMovementRequest,
+    owner: SessionUser = Depends(require_owner),
+):
+    ref = db().collection("movements").document(movement_id)
+    doc = ref.get()
+    if not doc.exists:
+        raise HTTPException(404, "movement not found")
+
+    updates: dict = {}
+    if body.name is not None and body.name.strip():
+        updates["name"] = body.name.strip()
+    if body.description is not None:
+        updates["description"] = body.description.strip()
+    if body.style_id is not None:
+        if not doc_exists("styles", body.style_id):
+            raise HTTPException(400, "unknown style_id")
+        updates["style_id"] = body.style_id
+    if body.price_stars is not None:
+        updates["price_stars"] = max(0, int(body.price_stars))
+
+    if body.teaser_path:
+        _require_upload(body.teaser_path, "teaser")
+        teaser_dst = f"movements/{movement_id}/teaser.mp4"
+        with tempfile.TemporaryDirectory() as tmp:
+            lt = os.path.join(tmp, "t.mp4")
+            download_to(body.teaser_path, lt)
+            _check_teaser_duration(lt)
+            faststart_inplace(lt)
+            upload_file(teaser_dst, lt)
+        gcs_delete(body.teaser_path)
+        updates["teaser_video_path"] = teaser_dst
+
+    if body.full_path:
+        _require_upload(body.full_path, "full")
+        full_dst = f"movements/{movement_id}/full.mp4"
+        gcs_copy(body.full_path, full_dst)
+        gcs_delete(body.full_path)
+        updates["full_video_path"] = full_dst
+        updates["reference_status"] = "pending"
+
+    if updates:
+        ref.update(updates)
+
+    return {"ok": True, "movement_id": movement_id, "updated": list(updates.keys())}
+
+
+@router.delete("/movement/{movement_id}")
+def delete_movement(movement_id: str, owner: SessionUser = Depends(require_owner)):
+    ref = db().collection("movements").document(movement_id)
+    doc = ref.get()
+    if not doc.exists:
+        raise HTTPException(404, "movement not found")
+
+    m = doc.to_dict() or {}
+    if m.get("teaser_video_path"):
+        gcs_delete(m["teaser_video_path"])
+    if m.get("full_video_path"):
+        gcs_delete(m["full_video_path"])
+
+    # Cascade delete all variants for this movement
+    variants = (
+        db().collection("movement_style_variants")
+        .where("movement_id", "==", movement_id)
+        .stream()
+    )
+    for v in variants:
+        vd = v.to_dict() or {}
+        if vd.get("teaser_video_path"):
+            gcs_delete(vd["teaser_video_path"])
+        if vd.get("full_video_path"):
+            gcs_delete(vd["full_video_path"])
+        v.reference.delete()
+
+    ref.delete()
+    return {"ok": True, "deleted_movement_id": movement_id}
+
+
 @router.post("/movement-variant")
 async def create_variant(body: CreateVariantRequest, owner: SessionUser = Depends(require_owner)):
     if not doc_exists("movements", body.movement_id):
@@ -515,6 +616,71 @@ async def create_variant(body: CreateVariantRequest, owner: SessionUser = Depend
         "created_at": fs.SERVER_TIMESTAMP,
     })
     return {"ok": True, "variant_id": vid}
+
+
+@router.patch("/movement-variant/{variant_id}")
+async def update_variant(
+    variant_id: str,
+    body: UpdateVariantRequest,
+    owner: SessionUser = Depends(require_owner),
+):
+    ref = db().collection("movement_style_variants").document(variant_id)
+    doc = ref.get()
+    if not doc.exists:
+        raise HTTPException(404, "variant not found")
+
+    updates: dict = {}
+    if body.price_stars is not None:
+        updates["price_stars"] = max(0, int(body.price_stars))
+    if body.style_id is not None:
+        if not doc_exists("styles", body.style_id):
+            raise HTTPException(400, "unknown style_id")
+        updates["style_id"] = body.style_id
+    if body.avatar_id is not None:
+        if not doc_exists("avatars", body.avatar_id):
+            raise HTTPException(400, "unknown avatar_id")
+        updates["avatar_id"] = body.avatar_id
+
+    if body.teaser_path:
+        _require_upload(body.teaser_path, "teaser")
+        teaser_dst = f"variants/{variant_id}/teaser.mp4"
+        with tempfile.TemporaryDirectory() as tmp:
+            lt = os.path.join(tmp, "t.mp4")
+            download_to(body.teaser_path, lt)
+            _check_teaser_duration(lt)
+            faststart_inplace(lt)
+            upload_file(teaser_dst, lt)
+        gcs_delete(body.teaser_path)
+        updates["teaser_video_path"] = teaser_dst
+
+    if body.full_path:
+        _require_upload(body.full_path, "full")
+        full_dst = f"variants/{variant_id}/full.mp4"
+        gcs_copy(body.full_path, full_dst)
+        gcs_delete(body.full_path)
+        updates["full_video_path"] = full_dst
+
+    if updates:
+        ref.update(updates)
+
+    return {"ok": True, "variant_id": variant_id, "updated": list(updates.keys())}
+
+
+@router.delete("/movement-variant/{variant_id}")
+def delete_variant(variant_id: str, owner: SessionUser = Depends(require_owner)):
+    ref = db().collection("movement_style_variants").document(variant_id)
+    doc = ref.get()
+    if not doc.exists:
+        raise HTTPException(404, "variant not found")
+
+    vd = doc.to_dict() or {}
+    if vd.get("teaser_video_path"):
+        gcs_delete(vd["teaser_video_path"])
+    if vd.get("full_video_path"):
+        gcs_delete(vd["full_video_path"])
+
+    ref.delete()
+    return {"ok": True, "deleted_variant_id": variant_id}
 
 
 @router.post("/style")

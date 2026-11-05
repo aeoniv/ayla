@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  AdminUser, AdminUserDetail, Catalog, CourseMember, createAvatar, createMovement,
-  createStyle, createVariant, getAdminUserDetail, getAdminUsers, getCatalog,
+  AdminUser, AdminUserDetail, Catalog, CatMovement, CatVariant, CourseMember,
+  createAvatar, createMovement, createStyle, createVariant,
+  deleteMovement, deleteVariant, updateMovement, updateVariant,
+  getAdminUserDetail, getAdminUsers, getCatalog,
   getCourseMembers, getRevenue, Revenue, uploadVideo,
 } from "../api/client";
 import {
@@ -141,6 +143,8 @@ function StudioTab(
   },
 ) {
   const [creating, setCreating] = useState(false);
+  const [editingMovementId, setEditingMovementId] = useState<string | null>(null);
+  const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
 
   return (
     <>
@@ -190,39 +194,141 @@ function StudioTab(
 
       {cat?.movements.map((m) => (
         <div className="mv card-panel" key={m.movement_id}>
-          <div className="mv-head">
-            <b>{m.name}</b>
-            <span className="tag">{m.style_name} · ⭐{m.price_stars}</span>
-            {m.reference_status === "pending" && <span className="tag pending">unauthored</span>}
-          </div>
-          <div className="stat">
-            <span className="stat-i"><EyeIcon /> {m.views}</span>
-            <span className="stat-i"><TargetIcon /> {m.attempts}</span>
-            <span className="stat-i"><UnlockIcon /> {m.unlocks}</span>
-            <span className="stat-i">⭐{m.est_stars}</span>
-          </div>
-          {m.variants.map((v) => (
-            <div className="var" key={v.variant_id}>
-              ↳ {v.avatar_name} · ⭐{v.price_stars} · 🔓{v.unlocks} · ⭐{v.est_stars}
-            </div>
-          ))}
-          <div className="mv-actions">
-            {onOpenAuthor && (
-              <button className="mini" onClick={() => onOpenAuthor(m.movement_id)}>Studio</button>
-            )}
-            <MembersPanel movementId={m.movement_id} />
-            <AddVariant movementId={m.movement_id} cat={cat!} busy={busy}
-              onAdd={(d) => run("variant", async () => {
-                const [teaserPath, fullPath] = await Promise.all([
-                  uploadVideo("teaser", d.teaser),
-                  uploadVideo("full", d.full),
-                ]);
-                return createVariant({
-                  movementId: d.movementId, styleId: d.styleId, avatarId: d.avatarId,
-                  priceStars: d.priceStars, teaserPath, fullPath,
+          {editingMovementId === m.movement_id ? (
+            <EditMovement
+              movement={m}
+              cat={cat}
+              busy={busy}
+              onCancel={() => setEditingMovementId(null)}
+              onSave={async (d) => {
+                await run("update course", async () => {
+                  let teaserPath: string | undefined;
+                  let fullPath: string | undefined;
+                  if (d.teaser) {
+                    setMsg("uploading replacement teaser…");
+                    teaserPath = await uploadVideo("teaser", d.teaser);
+                  }
+                  if (d.full) {
+                    setMsg("uploading replacement full video…");
+                    fullPath = await uploadVideo("full", d.full);
+                  }
+                  setMsg("saving course changes…");
+                  await updateMovement(m.movement_id, {
+                    name: d.name,
+                    description: d.description,
+                    styleId: d.styleId,
+                    priceStars: d.priceStars,
+                    teaserPath,
+                    fullPath,
+                  });
+                  setEditingMovementId(null);
                 });
-              })} primary />
-          </div>
+              }}
+            />
+          ) : (
+            <>
+              <div className="mv-head">
+                <b>{m.name}</b>
+                <span className="tag">{m.style_name} · ⭐{m.price_stars}</span>
+                {m.reference_status === "pending" && <span className="tag pending">unauthored</span>}
+              </div>
+              <div className="stat">
+                <span className="stat-i"><EyeIcon /> {m.views}</span>
+                <span className="stat-i"><TargetIcon /> {m.attempts}</span>
+                <span className="stat-i"><UnlockIcon /> {m.unlocks}</span>
+                <span className="stat-i">⭐{m.est_stars}</span>
+              </div>
+              {m.description && (
+                <p style={{ fontSize: "12px", opacity: 0.7, margin: "4px 0 8px" }}>{m.description}</p>
+              )}
+
+              {/* Variants */}
+              {m.variants.map((v) => (
+                editingVariantId === v.variant_id ? (
+                  <EditVariant
+                    key={v.variant_id}
+                    variant={v}
+                    cat={cat}
+                    busy={busy}
+                    onCancel={() => setEditingVariantId(null)}
+                    onSave={async (d) => {
+                      await run("update variant", async () => {
+                        let teaserPath: string | undefined;
+                        let fullPath: string | undefined;
+                        if (d.teaser) {
+                          setMsg("uploading replacement teaser…");
+                          teaserPath = await uploadVideo("teaser", d.teaser);
+                        }
+                        if (d.full) {
+                          setMsg("uploading replacement full video…");
+                          fullPath = await uploadVideo("full", d.full);
+                        }
+                        setMsg("saving variant changes…");
+                        await updateVariant(v.variant_id, {
+                          styleId: d.styleId,
+                          avatarId: d.avatarId,
+                          priceStars: d.priceStars,
+                          teaserPath,
+                          fullPath,
+                        });
+                        setEditingVariantId(null);
+                      });
+                    }}
+                  />
+                ) : (
+                  <div className="var-row" key={v.variant_id}>
+                    <span className="var-info">
+                      ↳ {v.avatar_name} · {v.style_name} · ⭐{v.price_stars} · 🔓{v.unlocks} · ⭐{v.est_stars}
+                    </span>
+                    <div className="var-actions">
+                      <button className="mini" onClick={() => setEditingVariantId(v.variant_id)}>Edit</button>
+                      <button
+                        className="mini danger"
+                        disabled={busy}
+                        onClick={() => {
+                          if (window.confirm(`Delete variant "${v.avatar_name}"?`)) {
+                            run("delete variant", () => deleteVariant(v.variant_id));
+                          }
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                )
+              ))}
+
+              <div className="mv-actions">
+                {onOpenAuthor && (
+                  <button className="mini" onClick={() => onOpenAuthor(m.movement_id)}>Studio</button>
+                )}
+                <button className="mini" onClick={() => setEditingMovementId(m.movement_id)}>Edit Course</button>
+                <MembersPanel movementId={m.movement_id} />
+                <AddVariant movementId={m.movement_id} cat={cat!} busy={busy}
+                  onAdd={(d) => run("variant", async () => {
+                    const [teaserPath, fullPath] = await Promise.all([
+                      uploadVideo("teaser", d.teaser),
+                      uploadVideo("full", d.full),
+                    ]);
+                    return createVariant({
+                      movementId: d.movementId, styleId: d.styleId, avatarId: d.avatarId,
+                      priceStars: d.priceStars, teaserPath, fullPath,
+                    });
+                  })} primary />
+                <button
+                  className="mini danger"
+                  disabled={busy}
+                  onClick={() => {
+                    if (window.confirm(`Are you sure you want to delete course "${m.name}" and all its videos/variants? This cannot be undone.`)) {
+                      run("delete course", () => deleteMovement(m.movement_id));
+                    }
+                  }}
+                >
+                  Delete Course
+                </button>
+              </div>
+            </>
+          )}
         </div>
       ))}
     </>
@@ -511,6 +617,135 @@ function AddVariant(
         onAdd({ movementId, styleId: style, avatarId: avatar, priceStars: price, teaser: teaser!, full: full! });
         setOpen(false);
       }}>{busy ? "Uploading…" : "Add variant"}</button>
+    </div>
+  );
+}
+
+function EditMovement({
+  movement,
+  cat,
+  busy,
+  onCancel,
+  onSave,
+}: {
+  movement: CatMovement;
+  cat: Catalog;
+  busy: boolean;
+  onCancel: () => void;
+  onSave: (d: {
+    name: string;
+    description: string;
+    styleId: string;
+    priceStars: number;
+    teaser: File | null;
+    full: File | null;
+  }) => void;
+}) {
+  const defaultStyle = movement.style_id || cat.styles.find((s) => s.name === movement.style_name)?.style_id || "";
+  const [name, setName] = useState(movement.name);
+  const [description, setDescription] = useState(movement.description || "");
+  const [style, setStyle] = useState(defaultStyle);
+  const [price, setPrice] = useState(movement.price_stars);
+  const [teaser, setTeaser] = useState<File | null>(null);
+  const [full, setFull] = useState<File | null>(null);
+
+  const ready = name.trim().length > 0 && style.length > 0;
+
+  return (
+    <div className="form inline" style={{ margin: "4px 0 10px", padding: "14px" }}>
+      <h4>Edit course: {movement.name}</h4>
+      <label>Name<input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label>Description<input placeholder="Short description" value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+      <label>Style
+        <select value={style} onChange={(e) => setStyle(e.target.value)}>
+          <option value="">Select style…</option>
+          {cat.styles.map((s) => <option key={s.style_id} value={s.style_id}>{s.name}</option>)}
+        </select>
+      </label>
+      <label>Price ⭐<input type="number" min="0" value={price} onChange={(e) => setPrice(+e.target.value)} /></label>
+      <label>Replace Teaser (leave empty to keep current)
+        <input type="file" accept="video/*" onChange={(e) => setTeaser(e.target.files?.[0] ?? null)} />
+      </label>
+      <label>Replace Full video (leave empty to keep current)
+        <input type="file" accept="video/*" onChange={(e) => setFull(e.target.files?.[0] ?? null)} />
+      </label>
+      <div className="btn-row">
+        <button
+          disabled={busy || !ready}
+          onClick={() => onSave({ name, description, styleId: style, priceStars: price, teaser, full })}
+        >
+          {busy ? "Saving…" : "Save Changes"}
+        </button>
+        <button type="button" className="btn-cancel" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function EditVariant({
+  variant,
+  cat,
+  busy,
+  onCancel,
+  onSave,
+}: {
+  variant: CatVariant;
+  cat: Catalog;
+  busy: boolean;
+  onCancel: () => void;
+  onSave: (d: {
+    styleId: string;
+    avatarId: string;
+    priceStars: number;
+    teaser: File | null;
+    full: File | null;
+  }) => void;
+}) {
+  const defaultStyle = variant.style_id || cat.styles.find((s) => s.name === variant.style_name)?.style_id || "";
+  const defaultAvatar = variant.avatar_id || cat.avatars.find((a) => a.name === variant.avatar_name)?.avatar_id || "";
+  const [style, setStyle] = useState(defaultStyle);
+  const [avatar, setAvatar] = useState(defaultAvatar);
+  const [price, setPrice] = useState(variant.price_stars);
+  const [teaser, setTeaser] = useState<File | null>(null);
+  const [full, setFull] = useState<File | null>(null);
+
+  const ready = style.length > 0 && avatar.length > 0;
+
+  return (
+    <div className="form inline" style={{ margin: "6px 0", padding: "12px", background: "#18181c" }}>
+      <h4>Edit variant: {variant.avatar_name}</h4>
+      <label>Style
+        <select value={style} onChange={(e) => setStyle(e.target.value)}>
+          <option value="">Style…</option>
+          {cat.styles.map((s) => <option key={s.style_id} value={s.style_id}>{s.name}</option>)}
+        </select>
+      </label>
+      <label>Avatar
+        <select value={avatar} onChange={(e) => setAvatar(e.target.value)}>
+          <option value="">Avatar…</option>
+          {cat.avatars.map((a) => <option key={a.avatar_id} value={a.avatar_id}>{a.name}</option>)}
+        </select>
+      </label>
+      <label>Price ⭐<input type="number" min="0" value={price} onChange={(e) => setPrice(+e.target.value)} /></label>
+      <label>Replace Teaser (leave empty to keep current)
+        <input type="file" accept="video/*" onChange={(e) => setTeaser(e.target.files?.[0] ?? null)} />
+      </label>
+      <label>Replace Full video (leave empty to keep current)
+        <input type="file" accept="video/*" onChange={(e) => setFull(e.target.files?.[0] ?? null)} />
+      </label>
+      <div className="btn-row">
+        <button
+          disabled={busy || !ready}
+          onClick={() => onSave({ styleId: style, avatarId: avatar, priceStars: price, teaser, full })}
+        >
+          {busy ? "Saving…" : "Save Variant"}
+        </button>
+        <button type="button" className="btn-cancel" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
     </div>
   );
 }

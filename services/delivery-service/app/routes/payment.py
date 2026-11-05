@@ -133,7 +133,32 @@ async def payment_webhook(request: Request):
     msg = update.get("message") or {}
     sp = msg.get("successful_payment")
     if not sp:
-        # Not a payment update (e.g. a plain message we don't act on).
+        # If user sent /start or any text message, reply with a fresh Open Hayla button
+        chat_id = msg.get("chat", {}).get("id")
+        text = (msg.get("text") or "").strip()
+        if chat_id and s.telegram_bot_token and (text.startswith("/start") or text):
+            send_url = f"{TELEGRAM_API}/bot{s.telegram_bot_token}/sendMessage"
+            payload = {
+                "chat_id": chat_id,
+                "text": "✨ Welcome to *Hayla* — AI-corrected movement coaching.\n\nTap the button below to start your practice:",
+                "parse_mode": "Markdown",
+                "reply_markup": {
+                    "inline_keyboard": [
+                        [
+                            {
+                                "text": "🧘 Open Hayla",
+                                "web_app": {"url": "https://ix64-hayla.web.app/"},
+                            }
+                        ]
+                    ]
+                },
+            }
+            try:
+                async with httpx.AsyncClient(timeout=10) as client:
+                    await client.post(send_url, json=payload)
+            except Exception as e:
+                pass
+            return {"ok": True, "replied": True}
         return {"ok": True, "ignored": True}
 
     charge_id = sp.get("telegram_payment_charge_id")

@@ -16,12 +16,17 @@ async function req<T>(base: string, path: string, init: RequestInit = {}): Promi
     ...(init.headers as Record<string, string>),
   };
   if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
-  const resp = await fetch(base + path, { ...init, headers });
-  if (!resp.ok) {
-    const body = await resp.text();
-    throw new ApiError(resp.status, body);
+  try {
+    const resp = await fetch(base + path, { ...init, headers });
+    if (!resp.ok) {
+      const body = await resp.text();
+      throw new ApiError(resp.status, body);
+    }
+    return (await resp.json()) as T;
+  } catch (err: any) {
+    if (err instanceof ApiError) throw err;
+    throw new Error(`Network request to ${base + path} failed: ${err?.message || String(err)}`);
   }
-  return (await resp.json()) as T;
 }
 
 // Multipart form POST (file uploads). Let the browser set the multipart
@@ -139,11 +144,13 @@ export const getMyReferrals = () => req<ReferralSummary>(DELIVERY, "/me/referral
 
 // ---- admin (Phase 7) -----------------------------------------------------
 export interface CatVariant {
-  variant_id: string; avatar_name: string; style_name: string;
+  variant_id: string; avatar_id?: string; avatar_name: string;
+  style_id?: string; style_name: string;
   price_stars: number; unlocks: number; est_stars: number;
 }
 export interface CatMovement {
-  movement_id: string; name: string; style_name: string; price_stars: number;
+  movement_id: string; name: string; description?: string;
+  style_id?: string; style_name: string; price_stars: number;
   reference_status: string;   // "pending" = not practicable until authored
   unlocks: number; views: number; attempts: number; est_stars: number; variants: CatVariant[];
 }
@@ -194,6 +201,35 @@ export const createMovement = (d: {
       }),
     },
   );
+
+export interface UpdateMovementPayload {
+  name?: string;
+  description?: string;
+  styleId?: string;
+  priceStars?: number;
+  teaserPath?: string;
+  fullPath?: string;
+}
+export const updateMovement = (movementId: string, d: UpdateMovementPayload) =>
+  req<{ ok: boolean; movement_id: string; updated: string[] }>(
+    DELIVERY, `/admin/movement/${movementId}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        name: d.name,
+        description: d.description,
+        style_id: d.styleId,
+        price_stars: d.priceStars,
+        teaser_path: d.teaserPath,
+        full_path: d.fullPath,
+      }),
+    },
+  );
+
+export const deleteMovement = (movementId: string) =>
+  req<{ ok: boolean; deleted_movement_id: string }>(
+    DELIVERY, `/admin/movement/${movementId}`, { method: "DELETE" },
+  );
+
 export const createVariant = (d: {
   movementId: string; styleId: string; avatarId: string; priceStars: number;
   teaserPath: string; fullPath: string;   // from uploadVideo()
@@ -205,6 +241,32 @@ export const createVariant = (d: {
       price_stars: d.priceStars, teaser_path: d.teaserPath, full_path: d.fullPath,
     }),
   });
+
+export interface UpdateVariantPayload {
+  priceStars?: number;
+  styleId?: string;
+  avatarId?: string;
+  teaserPath?: string;
+  fullPath?: string;
+}
+export const updateVariant = (variantId: string, d: UpdateVariantPayload) =>
+  req<{ ok: boolean; variant_id: string; updated: string[] }>(
+    DELIVERY, `/admin/movement-variant/${variantId}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        price_stars: d.priceStars,
+        style_id: d.styleId,
+        avatar_id: d.avatarId,
+        teaser_path: d.teaserPath,
+        full_path: d.fullPath,
+      }),
+    },
+  );
+
+export const deleteVariant = (variantId: string) =>
+  req<{ ok: boolean; deleted_variant_id: string }>(
+    DELIVERY, `/admin/movement-variant/${variantId}`, { method: "DELETE" },
+  );
 
 export const getFullVideo = (movementId: string) =>
   req<{
