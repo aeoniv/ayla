@@ -24,9 +24,9 @@ export function getInitData(): string {
 export function shareMovement(name: string, referrerId?: string): void {
   const w = tg();
   const botUrl = referrerId
-    ? `https://t.me/Ayla_Bot?startapp=ref_${referrerId}`
-    : "https://t.me/Ayla_Bot";
-  const text = `Learn "${name}" on Ayla — AI-corrected movement coaching`;
+    ? `https://t.me/ayla_tantra_bot?startapp=ref_${referrerId}`
+    : "https://t.me/ayla_tantra_bot";
+  const text = `Learn "${name}" on Hayla — AI-corrected movement coaching`;
   const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(botUrl)}&text=${encodeURIComponent(text)}`;
   if (w?.openTelegramLink) w.openTelegramLink(shareUrl);
   else window.open(shareUrl, "_blank");

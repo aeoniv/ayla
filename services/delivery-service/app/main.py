@@ -7,7 +7,7 @@ from .routes import admin, auth, feed, movements, payment, playback
 
 logging.basicConfig(level=logging.INFO)
 
-app = FastAPI(title="Ayla delivery-service", version="0.1.0")
+app = FastAPI(title="Hayla delivery-service", version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,

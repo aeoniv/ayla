@@ -7,7 +7,7 @@ from .routes import authoring, score
 
 logging.basicConfig(level=logging.INFO)
 
-app = FastAPI(title="Ayla pose-scoring-service", version="0.1.0")
+app = FastAPI(title="Hayla pose-scoring-service", version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,

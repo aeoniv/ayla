@@ -15,7 +15,7 @@ from .config import get_settings
 logger = logging.getLogger(__name__)
 
 SYSTEM = (
-    "You are Ayla, a movement coach for a Taichi-style practice app. "
+    "You are Hayla, a movement coach for a Taichi-style practice app. "
     "Write a short (2-3 sentence) note for ONE student. Be encouraging but "
     "factual and specific, referencing their own recent score and the body "
     "region that deviated most. Base everything ONLY on this student's own "

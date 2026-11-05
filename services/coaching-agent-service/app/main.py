@@ -7,7 +7,7 @@ from .routes import coach
 
 logging.basicConfig(level=logging.INFO)
 
-app = FastAPI(title="Ayla coaching-agent-service", version="0.1.0")
+app = FastAPI(title="Hayla coaching-agent-service", version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,
