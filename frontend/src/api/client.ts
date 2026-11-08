@@ -193,13 +193,13 @@ export const createMovement = (d: {
 }) =>
   req<{ movement_id: string; checkpoint_count: number; reference_status: string }>(
     DELIVERY, "/admin/movement", {
-      method: "POST",
-      body: JSON.stringify({
-        name: d.name, description: d.description, style_id: d.styleId,
-        price_stars: d.priceStars, checkpoint_seconds: d.checkpoints,
-        teaser_path: d.teaserPath, full_path: d.fullPath,
-      }),
-    },
+    method: "POST",
+    body: JSON.stringify({
+      name: d.name, description: d.description, style_id: d.styleId,
+      price_stars: d.priceStars, checkpoint_seconds: d.checkpoints,
+      teaser_path: d.teaserPath, full_path: d.fullPath,
+    }),
+  },
   );
 
 export interface UpdateMovementPayload {
@@ -213,16 +213,16 @@ export interface UpdateMovementPayload {
 export const updateMovement = (movementId: string, d: UpdateMovementPayload) =>
   req<{ ok: boolean; movement_id: string; updated: string[] }>(
     DELIVERY, `/admin/movement/${movementId}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        name: d.name,
-        description: d.description,
-        style_id: d.styleId,
-        price_stars: d.priceStars,
-        teaser_path: d.teaserPath,
-        full_path: d.fullPath,
-      }),
-    },
+    method: "PATCH",
+    body: JSON.stringify({
+      name: d.name,
+      description: d.description,
+      style_id: d.styleId,
+      price_stars: d.priceStars,
+      teaser_path: d.teaserPath,
+      full_path: d.fullPath,
+    }),
+  },
   );
 
 export const deleteMovement = (movementId: string) =>
@@ -252,15 +252,15 @@ export interface UpdateVariantPayload {
 export const updateVariant = (variantId: string, d: UpdateVariantPayload) =>
   req<{ ok: boolean; variant_id: string; updated: string[] }>(
     DELIVERY, `/admin/movement-variant/${variantId}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        price_stars: d.priceStars,
-        style_id: d.styleId,
-        avatar_id: d.avatarId,
-        teaser_path: d.teaserPath,
-        full_path: d.fullPath,
-      }),
-    },
+    method: "PATCH",
+    body: JSON.stringify({
+      price_stars: d.priceStars,
+      style_id: d.styleId,
+      avatar_id: d.avatarId,
+      teaser_path: d.teaserPath,
+      full_path: d.fullPath,
+    }),
+  },
   );
 
 export const deleteVariant = (variantId: string) =>

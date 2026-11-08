@@ -19,27 +19,63 @@ const hasRVFC = (v: HTMLVideoElement): boolean =>
   typeof v.requestVideoFrameCallback === "function";
 
 /** Resolve with the next presented frame's metadata (or currentTime fallback). */
-export function nextPresentedFrame(video: HTMLVideoElement): Promise<FrameInfo> {
+export function nextPresentedFrame(video: HTMLVideoElement, timeoutMs = 150): Promise<FrameInfo> {
   return new Promise((resolve) => {
     if (!hasRVFC(video)) {
       resolve({ mediaTime: video.currentTime, presentedFrames: -1 });
       return;
     }
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve({ mediaTime: video.currentTime, presentedFrames: -1 });
+      }
+    }, timeoutMs);
+
     video.requestVideoFrameCallback!((_now, md) => {
-      resolve({ mediaTime: md.mediaTime, presentedFrames: md.presentedFrames });
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve({ mediaTime: md.mediaTime, presentedFrames: md.presentedFrames });
+      }
     });
   });
 }
 
-/** Seek and resolve once the target frame has decoded (the `seeked` event). */
-export function seekTo(video: HTMLVideoElement, time: number): Promise<void> {
+/** Seek and resolve once the target frame has decoded (the `seeked` event) or timeout. */
+export function seekTo(video: HTMLVideoElement, time: number, timeoutMs = 250): Promise<void> {
   return new Promise((resolve) => {
     const clamped = Math.max(0, Math.min(time, video.duration || time));
     // Already there (within a tiny epsilon) → nothing to wait for.
     if (Math.abs(video.currentTime - clamped) < 1e-4) { resolve(); return; }
-    const onSeeked = () => { video.removeEventListener("seeked", onSeeked); resolve(); };
-    video.addEventListener("seeked", onSeeked);
-    video.currentTime = clamped;
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        video.removeEventListener("seeked", onSeeked);
+        resolve();
+      }
+    }, timeoutMs);
+
+    const onSeeked = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        video.removeEventListener("seeked", onSeeked);
+        resolve();
+      }
+    };
+    video.addEventListener("seeked", onSeeked, { once: true });
+    try {
+      video.currentTime = clamped;
+    } catch {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      }
+    }
   });
 }
 
@@ -48,13 +84,13 @@ export function seekTo(video: HTMLVideoElement, time: number): Promise<void> {
  * Use this before running MediaPipe so detection runs on the visible frame.
  */
 export async function seekToFrame(video: HTMLVideoElement, time: number): Promise<FrameInfo> {
-  await seekTo(video, time);
+  await seekTo(video, time, 250);
   // rVFC only fires while the pipeline advances; a paused seek paints one frame,
   // which is enough for a single callback. Guard with a timeout fallback.
   return Promise.race([
-    nextPresentedFrame(video),
+    nextPresentedFrame(video, 150),
     new Promise<FrameInfo>((res) =>
-      setTimeout(() => res({ mediaTime: video.currentTime, presentedFrames: -1 }), 120),
+      setTimeout(() => res({ mediaTime: video.currentTime, presentedFrames: -1 }), 160),
     ),
   ]);
 }
@@ -67,10 +103,12 @@ export async function seekToFrame(video: HTMLVideoElement, time: number): Promis
 export async function measureFps(video: HTMLVideoElement, fallback = 30): Promise<number> {
   if (!hasRVFC(video)) return fallback;
   const wasPaused = video.paused;
+  const wasMuted = video.muted;
   try {
+    video.muted = true; // Mute to bypass autoplay blocking during FPS sampling
     await video.play().catch(() => {});
-    const a = await nextPresentedFrame(video);
-    const b = await nextPresentedFrame(video);
+    const a = await nextPresentedFrame(video, 200);
+    const b = await nextPresentedFrame(video, 200);
     const dt = b.mediaTime - a.mediaTime;
     if (dt > 1e-4 && dt < 1) {
       const fps = Math.round(1 / dt);
@@ -79,8 +117,11 @@ export async function measureFps(video: HTMLVideoElement, fallback = 30): Promis
       return fps;
     }
     return fallback;
+  } catch {
+    return fallback;
   } finally {
     if (wasPaused) video.pause();
+    video.muted = wasMuted;
   }
 }
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import SkeletonOverlay from "../components/authoring/SkeletonOverlay";
 import TimelineEditor from "../components/authoring/TimelineEditor";
-import { detectImage, initPoseImage } from "../lib/pose";
+import { detectImage, initPoseImage, LANDMARK_NAMES } from "../lib/pose";
 import { measureFps, seekTo, seekToFrame, stepFrame } from "../lib/video";
 import {
   AUDIT_PASS, AuditedCheckpoint, LM, TOLERANCE_DEFAULT, TOLERANCE_MAX, TOLERANCE_MIN,
@@ -56,7 +56,10 @@ interface Props {
  * every landmark is hand-correctable before a checkpoint is marked 'Audited'.
  */
 export default function AuthorStudio({ movementId, styleId, src, onExit }: Props) {
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+  const [videoSrc, setVideoSrc] = useState<string>(src ?? "");
+  const [selectedJoint, setSelectedJoint] = useState<number | null>(null);
   const [ready, setReady] = useState(false);
   const [fps, setFps] = useState(30);
   const [duration, setDuration] = useState(0);
@@ -72,6 +75,11 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
   const [boundStyle, setBoundStyle] = useState(styleId ?? "");
   const nextId = useRef(0);
 
+  const setVideoRef = useCallback((el: HTMLVideoElement | null) => {
+    videoRef.current = el;
+    setVideoEl(el);
+  }, []);
+
   const sel = checkpoints.find((c) => c.index === selected) ?? null;
 
   // Load the pose model once. Surface failure instead of silently pretending
@@ -85,7 +93,7 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
   // If no movement was passed in, offer the owner's catalog to pick from.
   useEffect(() => {
     if (movementId || src) return;
-    getCatalog().then((c) => setMovements(c.movements)).catch(() => {});
+    getCatalog().then((c) => setMovements(c.movements)).catch(() => { });
   }, [movementId, src]);
 
   // Bind a movement: its /full response carries both the style_id and the video.
@@ -97,7 +105,13 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
       const full = await getFullVideo(mid);
       setBoundMovement(mid);
       setBoundStyle(full.style_id);
-      if (videoRef.current && full.full_url) videoRef.current.src = full.full_url;
+      if (full.full_url) {
+        setVideoSrc(full.full_url);
+        if (videoRef.current) {
+          videoRef.current.src = full.full_url;
+          videoRef.current.load();
+        }
+      }
       const draft = loadDraft(mid);
       if (draft) {
         nextId.current = Math.max(...draft.map((c) => c.index)) + 1;
@@ -107,7 +121,9 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
         setCheckpoints([]);
         setBusy("");
       }
-      setSelected(null); setSaved(false);
+      setSelected(null);
+      setSelectedJoint(null);
+      setSaved(false);
     } catch (e) { setBusy("could not load movement: " + String(e)); }
   }, []);
 
@@ -150,16 +166,21 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
-    if (v.paused) { v.play().then(() => setPlaying(true)).catch(() => {}); }
+    if (v.paused) { v.play().then(() => setPlaying(true)).catch(() => { }); }
     else { v.pause(); setPlaying(false); }
   }, []);
 
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
-    if (!f || !videoRef.current) return;
+    if (!f) return;
     setPlaying(false);
-    setCheckpoints([]); setSelected(null); setSaved(false); setBusy("");
-    videoRef.current.src = URL.createObjectURL(f);
+    setCheckpoints([]); setSelected(null); setSelectedJoint(null); setSaved(false); setBusy("");
+    const url = URL.createObjectURL(f);
+    setVideoSrc(url);
+    if (videoRef.current) {
+      videoRef.current.src = url;
+      videoRef.current.load();
+    }
   };
 
   // --- timeline actions -----------------------------------------------------
@@ -168,6 +189,7 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
     await seekTo(v, t);
     setCurrentTime(v.currentTime);
     setSelected(null); // scrubbing off a marker clears the editable overlay
+    setSelectedJoint(null);
   }, []);
 
   const onStepFrame = useCallback(async (dir: 1 | -1) => {
@@ -183,29 +205,40 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
   }, []);
 
   const onAddMarker = useCallback(async () => {
-    const v = videoRef.current; if (!v) return;
-    setBusy("detecting…");
-    const fi = await seekToFrame(v, v.currentTime);  // guarantee frame is painted
-    const lms = detectHere();
-    setBusy("");
-    if (!lms) { setBusy("no pose detected on this frame"); return; }
-    const original = lms;
-    const audited = cloneLM(lms);
-    const cp: AuditedCheckpoint = {
-      index: nextId.current++,
-      mediaTime: fi.mediaTime,
-      originalCoordinates: original,
-      auditedCoordinates: audited,
-      auditScore: validatePose(audited).auditScore,
-      correctionMagnitude: 0,
-      audited: false,
-      tolerance: TOLERANCE_DEFAULT,
-    };
-    setCheckpoints((cs) => [...cs, cp]);
-    setSelected(cp.index);
-    setCurrentTime(fi.mediaTime);
-    setSaved(false);
-  }, [detectHere]);
+    const v = videoRef.current;
+    if (!v) { setBusy("video player not ready"); return; }
+    if (!ready) { setBusy("pose detector model still loading, please wait..."); return; }
+    if (v.readyState < 2) { setBusy("buffering video frame, please wait..."); return; }
+    setBusy("detecting pose…");
+    try {
+      const fi = await seekToFrame(v, v.currentTime);  // guarantee frame is painted
+      const lms = detectHere();
+      if (!lms) {
+        setBusy("no pose detected on this frame — ensure instructor's full body is visible");
+        return;
+      }
+      const original = lms;
+      const audited = cloneLM(lms);
+      const cp: AuditedCheckpoint = {
+        index: nextId.current++,
+        mediaTime: fi.mediaTime,
+        originalCoordinates: original,
+        auditedCoordinates: audited,
+        auditScore: validatePose(audited).auditScore,
+        correctionMagnitude: 0,
+        audited: false,
+        tolerance: TOLERANCE_DEFAULT,
+      };
+      setCheckpoints((cs) => [...cs, cp]);
+      setSelected(cp.index);
+      setSelectedJoint(null);
+      setCurrentTime(fi.mediaTime);
+      setSaved(false);
+      setBusy("");
+    } catch (err) {
+      setBusy("pose detection error: " + String(err));
+    }
+  }, [ready, detectHere]);
 
   const onJumpMarker = useCallback(async (id: number) => {
     const v = videoRef.current; if (!v) return;
@@ -214,11 +247,13 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
     await seekTo(v, cp.mediaTime);
     setCurrentTime(v.currentTime);
     setSelected(id);
+    setSelectedJoint(null);
   }, [checkpoints]);
 
   const onRemoveMarker = useCallback((id: number) => {
     setCheckpoints((cs) => cs.filter((c) => c.index !== id));
     setSelected(null);
+    setSelectedJoint(null);
     setSaved(false);
   }, []);
 
@@ -240,13 +275,22 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
 
   const reDetect = useCallback(async () => {
     const v = videoRef.current; if (selected === null || !v) return;
-    await seekToFrame(v, sel?.mediaTime ?? v.currentTime);
-    const lms = detectHere();
-    if (!lms) return;
-    setCheckpoints((cs) => cs.map((c) => c.index === selected
-      ? { ...c, originalCoordinates: lms, auditedCoordinates: cloneLM(lms),
-          auditScore: validatePose(lms).auditScore, correctionMagnitude: 0, audited: false }
-      : c));
+    setBusy("re-detecting…");
+    try {
+      await seekToFrame(v, sel?.mediaTime ?? v.currentTime);
+      const lms = detectHere();
+      if (!lms) { setBusy("no pose detected on this frame"); return; }
+      setCheckpoints((cs) => cs.map((c) => c.index === selected
+        ? {
+          ...c, originalCoordinates: lms, auditedCoordinates: cloneLM(lms),
+          auditScore: validatePose(lms).auditScore, correctionMagnitude: 0, audited: false
+        }
+        : c));
+      setSelectedJoint(null);
+      setBusy("");
+    } catch (e) {
+      setBusy("re-detect failed: " + String(e));
+    }
   }, [selected, sel, detectHere]);
 
   const markAudited = useCallback(() => {
@@ -360,11 +404,13 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
       {/* ── video + skeleton overlay ── */}
       <div className="author-stage">
         <video
-          ref={videoRef}
+          ref={setVideoRef}
+          src={videoSrc || undefined}
           className="author-video"
           crossOrigin="anonymous"
           playsInline
-          preload="metadata"
+          muted
+          preload="auto"
           onLoadedMetadata={onLoaded}
           onTimeUpdate={() => setCurrentTime(videoRef.current?.currentTime ?? 0)}
           onPlay={() => setPlaying(true)}
@@ -372,11 +418,12 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
           onEnded={() => setPlaying(false)}
         />
         <SkeletonOverlay
-          video={videoRef.current}
+          video={videoEl}
           landmarks={sel ? sel.auditedCoordinates : null}
           editable={selected !== null}
           onChange={onOverlayChange}
-          selected={null}
+          selected={selectedJoint}
+          onSelect={setSelectedJoint}
         />
         {!ready && (
           <div className="author-stage-overlay">Loading pose model…</div>
@@ -412,6 +459,11 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
               </span>
               <span className="audit-corr">Δ {(sel.correctionMagnitude * 100).toFixed(0)}%</span>
             </div>
+            {selectedJoint !== null && LANDMARK_NAMES[selectedJoint] && (
+              <div style={{ fontSize: "11px", color: "#ffd23f", padding: "2px 0" }}>
+                🎯 Selected joint: <b>{LANDMARK_NAMES[selectedJoint]}</b> (drag to adjust)
+              </div>
+            )}
             <ul className="audit-checks">
               {validation.checks.map((c) => (
                 <li key={c.name} className={c.ok ? "ok" : "bad"}>

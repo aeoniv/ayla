@@ -67,19 +67,59 @@ export function detect(video: HTMLVideoElement, timestampMs: number): number[][]
   }
 }
 
+let offscreenCanvas: HTMLCanvasElement | null = null;
+
 /** Detect on the exact current frame of a (usually paused/seeked) video. */
 export function detectImage(video: HTMLVideoElement): number[][] | null {
   if (!imageLandmarker) return null;
+  if (!video.videoWidth || !video.videoHeight || video.readyState < 2) {
+    return null;
+  }
   try {
+    if (!offscreenCanvas) {
+      offscreenCanvas = document.createElement("canvas");
+    }
+    if (offscreenCanvas.width !== video.videoWidth) offscreenCanvas.width = video.videoWidth;
+    if (offscreenCanvas.height !== video.videoHeight) offscreenCanvas.height = video.videoHeight;
+    const ctx = offscreenCanvas.getContext("2d", { willReadFrequently: true });
+    if (ctx) {
+      ctx.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
+      const res = imageLandmarker.detect(offscreenCanvas);
+      const lms = res.landmarks?.[0];
+      if (lms && lms.length >= 33) {
+        return lms.map((l) => [l.x, l.y, l.z, l.visibility ?? 1]);
+      }
+    }
+    // Direct element fallback if offscreen canvas had no pose
     const res = imageLandmarker.detect(video);
     const lms = res.landmarks?.[0];
     if (!lms || lms.length < 33) return null;
     return lms.map((l) => [l.x, l.y, l.z, l.visibility ?? 1]);
   } catch (err) {
-    console.warn("detectImage failed:", err);
-    return null;
+    console.warn("detectImage fallback to video element:", err);
+    try {
+      const res = imageLandmarker.detect(video);
+      const lms = res.landmarks?.[0];
+      if (!lms || lms.length < 33) return null;
+      return lms.map((l) => [l.x, l.y, l.z, l.visibility ?? 1]);
+    } catch (e2) {
+      console.warn("detectImage failed completely:", e2);
+      return null;
+    }
   }
 }
+
+export const LANDMARK_NAMES: string[] = [
+  "nose", "left eye inner", "left eye", "left eye outer",
+  "right eye inner", "right eye", "right eye outer",
+  "left ear", "right ear", "mouth left", "mouth right",
+  "left shoulder", "right shoulder", "left elbow", "right elbow",
+  "left wrist", "right wrist", "left pinky", "right pinky",
+  "left index", "right index", "left thumb", "right thumb",
+  "left hip", "right hip", "left knee", "right knee",
+  "left ankle", "right ankle", "left heel", "right heel",
+  "left foot index", "right foot index",
+];
 
 // Left<->right landmark index pairs for a horizontal mirror. Flipping X alone
 // moves the points but keeps the labels, so a mirrored "left wrist" would still

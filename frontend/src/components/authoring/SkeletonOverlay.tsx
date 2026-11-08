@@ -33,10 +33,16 @@ export default function SkeletonOverlay({
   const dragging = useRef<number | null>(null);
   lmRef.current = landmarks;
 
-  const srcAspect = useCallback(
-    () => (video && video.videoWidth ? video.videoWidth / video.videoHeight : 0),
-    [video],
-  );
+  const srcAspect = useCallback(() => {
+    if (!video) return 0;
+    if (video.videoWidth && video.videoHeight) {
+      return video.videoWidth / video.videoHeight;
+    }
+    if (video.clientWidth && video.clientHeight) {
+      return video.clientWidth / video.clientHeight;
+    }
+    return 0;
+  }, [video]);
 
   const draw = useCallback(() => {
     const cv = canvasRef.current;
@@ -70,15 +76,21 @@ export default function SkeletonOverlay({
     ctx.shadowBlur = 0;
 
     // joints (draggable handles when editable)
-    const r = Math.max(3, cv.width * 0.008);
+    const r = Math.max(4, cv.width * 0.009);
     for (let i = 0; i < px.length; i++) {
       const isSel = selected === i;
       ctx.beginPath();
-      ctx.arc(px[i][0], px[i][1], isSel ? r * 1.7 : r, 0, Math.PI * 2);
+      ctx.arc(px[i][0], px[i][1], isSel ? r * 1.8 : r, 0, Math.PI * 2);
       ctx.fillStyle = isSel ? "#ffd23f" : editable ? "#2ecc71" : "rgba(120,220,255,0.9)";
       ctx.fill();
       if (isSel) {
-        ctx.lineWidth = 2; ctx.strokeStyle = "#000"; ctx.stroke();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+      } else if (editable) {
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "rgba(0,0,0,0.5)";
+        ctx.stroke();
       }
     }
   }, [srcAspect, editable, selected]);
@@ -92,6 +104,24 @@ export default function SkeletonOverlay({
     ro.observe(cv);
     return () => ro.disconnect();
   }, [draw]);
+
+  // Keep drawing in sync with video metadata/decode readiness
+  useEffect(() => {
+    if (!video) return;
+    const onVideoEvent = () => draw();
+    video.addEventListener("loadedmetadata", onVideoEvent);
+    video.addEventListener("loadeddata", onVideoEvent);
+    video.addEventListener("resize", onVideoEvent);
+    video.addEventListener("timeupdate", onVideoEvent);
+    video.addEventListener("seeked", onVideoEvent);
+    return () => {
+      video.removeEventListener("loadedmetadata", onVideoEvent);
+      video.removeEventListener("loadeddata", onVideoEvent);
+      video.removeEventListener("resize", onVideoEvent);
+      video.removeEventListener("timeupdate", onVideoEvent);
+      video.removeEventListener("seeked", onVideoEvent);
+    };
+  }, [video, draw]);
 
   // --- pointer editing ------------------------------------------------------
   const localPx = (e: React.PointerEvent): [number, number] => {
@@ -136,7 +166,9 @@ export default function SkeletonOverlay({
 
   const endDrag = (e: React.PointerEvent) => {
     if (dragging.current !== null) {
-      canvasRef.current?.releasePointerCapture(e.pointerId);
+      try {
+        canvasRef.current?.releasePointerCapture(e.pointerId);
+      } catch {}
       dragging.current = null;
     }
   };

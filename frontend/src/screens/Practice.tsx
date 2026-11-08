@@ -59,7 +59,7 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
     regionScores.current = undefined;
     if (currentRef.current + 1 < checkpoints.length) {
       setCurrent((c) => c + 1); setPhase("playing"); setScore(null);
-      refVideo.current?.play().catch(() => {});
+      refVideo.current?.play().catch(() => { });
     } else { finish(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkpoints.length]);
@@ -98,8 +98,8 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
         // Target/avatar skeleton is optional — never let it block practice.
         getReference(movementId, styleId)
           .then((ref) => { targetLm.current = ref.checkpoints.map((c) => c.landmarks); })
-          .catch(() => {});
-        initPose().then(() => { poseReady.current = true; }).catch(() => {});
+          .catch(() => { });
+        initPose().then(() => { poseReady.current = true; }).catch(() => { });
         setPhase("ready");
         loop(performance.now());
       } catch (e) { setError(String(e)); setPhase("error"); }
@@ -165,7 +165,7 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
             setScore(r.score); regionScores.current = r.region_scores;
             if (r.matched) { collected.current.push({ index: idx, landmarks: lm }); advance(); }
           })
-          .catch(() => {})
+          .catch(() => { })
           .finally(() => { scoring.current = false; });
       }
       raf.current = requestAnimationFrame(loop);
@@ -186,7 +186,7 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
     if (v) {
       v.muted = false;
       try { await v.play(); }
-      catch { v.muted = true; await v.play().catch(() => {}); }
+      catch { v.muted = true; await v.play().catch(() => { }); }
     }
     try {
       // Modest resolution/fps: the detector only needs ~256px input, and big
@@ -194,7 +194,7 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } },
       });
-      if (camVideo.current) { camVideo.current.srcObject = stream; await camVideo.current.play().catch(() => {}); }
+      if (camVideo.current) { camVideo.current.srcObject = stream; await camVideo.current.play().catch(() => { }); }
       camOk.current = true;
     } catch { camOk.current = false; }
     setPhase("playing");
@@ -216,7 +216,7 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
     if (v) {
       v.muted = false;
       try { await v.play(); }
-      catch { v.muted = true; await v.play().catch(() => {}); }
+      catch { v.muted = true; await v.play().catch(() => { }); }
     }
     setPhase("playing");
   }
@@ -228,7 +228,7 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
     if (cp && v.currentTime >= cp.timestamp_seconds) {
       v.pause();
       if (camOk.current) setPhase("gating"); // no camera → just keep playing
-      else v.play().catch(() => {});
+      else v.play().catch(() => { });
     }
   }, [phase, checkpoints, current, guided]);
 
@@ -313,7 +313,7 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
         </div>
       )}
 
-      {phase === "scoring" &&<div className="center">Scoring your run…</div>}
+      {phase === "scoring" && <div className="center">Scoring your run…</div>}
 
       {phase === "done" && !coach && (
         <div className="coach">
