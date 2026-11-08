@@ -71,12 +71,12 @@ export default function TimelineEditor({
         </button>
         <button onClick={() => onStepFrame(-1)} title="Step back one frame">◀</button>
         <button onClick={() => onStepFrame(1)} title="Step forward one frame">▶</button>
-        <button className="tl-add" onClick={onAddMarker} title="Capture pose at current frame">
-          ＋ Pose marker
+        <button className="tl-add" onClick={onAddMarker} title="Define keypoint at current frame">
+          ＋ Keypoint
         </button>
         {selected !== null && (
-          <button className="tl-del" onClick={() => onRemoveMarker(selected)}>
-            ✕ Remove marker
+          <button className="tl-del" onClick={() => onRemoveMarker(selected)} title="Remove keypoint">
+            ✕ Delete
           </button>
         )}
       </div>

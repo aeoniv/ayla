@@ -5,6 +5,7 @@ import {
 } from "../api/client";
 import { openInvoice, shareMovement } from "../lib/telegram";
 import { HeartIcon, LearnIcon, ShareIcon } from "./icons";
+import { detect, drawSkeleton, initPose } from "../lib/pose";
 
 interface Props {
   item: FeedItem;
@@ -27,6 +28,7 @@ export default function MovementCard({ item, active, userId, onPractice }: Props
   const [drag, setDrag] = useState(0);
   const [dragging, setDragging] = useState(false);
   const videoRefs = useRef<(HTMLVideoElement | null)[]>([]);
+  const canvasRefs = useRef<(HTMLCanvasElement | null)[]>([]);
   const trackRef = useRef<HTMLDivElement>(null);
   const pollRef = useRef<number | null>(null);
   const startX = useRef(0);
@@ -39,6 +41,46 @@ export default function MovementCard({ item, active, userId, onPractice }: Props
   useEffect(() => {
     getVariants(item.movement_id).then(setVariants).catch(() => setVariants([]));
   }, [item.movement_id]);
+
+  // Live pose overlay over the actively playing feed video
+  useEffect(() => {
+    if (!active) return;
+    let animId: number | null = null;
+    let lastT = 0;
+
+    initPose().catch(() => {});
+
+    const loop = (t: number) => {
+      const v = videoRefs.current[index];
+      const cv = canvasRefs.current[index];
+      if (v && cv && v.videoWidth > 0 && !v.paused && v.readyState >= 2) {
+        if (t - lastT > 75) {
+          lastT = t;
+          if (cv.width !== cv.clientWidth) cv.width = cv.clientWidth;
+          if (cv.height !== cv.clientHeight) cv.height = cv.clientHeight;
+          const ctx = cv.getContext("2d");
+          if (ctx) {
+            ctx.clearRect(0, 0, cv.width, cv.height);
+            const lms = detect(v, v.currentTime * 1000);
+            if (lms && lms.length >= 33) {
+              const asp = v.videoWidth / v.videoHeight;
+              drawSkeleton(cv, lms, { fit: "cover", srcAspect: asp, ghost: true, clear: false });
+            }
+          }
+        }
+      }
+      animId = requestAnimationFrame(loop);
+    };
+
+    animId = requestAnimationFrame(loop);
+    return () => {
+      if (animId) cancelAnimationFrame(animId);
+      const cvCurr = canvasRefs.current[index];
+      if (cvCurr) {
+        cvCurr.getContext("2d")?.clearRect(0, 0, cvCurr.width, cvCurr.height);
+      }
+    };
+  }, [active, index]);
 
   const isMain = index === 0;
   const clamp = useCallback(
@@ -152,16 +194,30 @@ export default function MovementCard({ item, active, userId, onPractice }: Props
               <div className="swipe-slide" key={main ? "main" : v!.variant_id}>
                 <div className="video-wrap">
                   {mountVideo ? (
-                    <video
-                      ref={(el) => { videoRefs.current[i] = el; }}
-                      src={url!}
-                      className={blurred ? "video blurred" : "video"}
-                      playsInline
-                      muted
-                      autoPlay={i === index}
-                      loop
-                      preload="metadata"
-                    />
+                    <>
+                      <video
+                        ref={(el) => { videoRefs.current[i] = el; }}
+                        src={url!}
+                        className={blurred ? "video blurred" : "video"}
+                        crossOrigin="anonymous"
+                        playsInline
+                        muted
+                        autoPlay={i === index}
+                        loop
+                        preload="metadata"
+                      />
+                      <canvas
+                        ref={(el) => { canvasRefs.current[i] = el; }}
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          width: "100%",
+                          height: "100%",
+                          pointerEvents: "none",
+                          zIndex: 2,
+                        }}
+                      />
+                    </>
                   ) : (
                     <div className="video placeholder" />
                   )}

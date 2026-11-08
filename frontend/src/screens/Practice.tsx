@@ -58,11 +58,20 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
     phaseRef.current = "playing";
     regionScores.current = undefined;
     if (currentRef.current + 1 < checkpoints.length) {
-      setCurrent((c) => c + 1); setPhase("playing"); setScore(null);
-      refVideo.current?.play().catch(() => { });
-    } else { finish(); }
+      currentRef.current += 1;
+      setCurrent(currentRef.current);
+      setPhase("playing");
+      setScore(null);
+      const v = refVideo.current;
+      if (v) {
+        v.currentTime = Math.max(v.currentTime, checkpoints[currentRef.current - 1]?.timestamp_seconds ?? 0) + 0.08;
+        v.play().catch(() => { });
+      }
+    } else {
+      finish();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checkpoints.length]);
+  }, [checkpoints]);
 
   async function finish() {
     setPhase("scoring");
@@ -223,14 +232,18 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
 
   const onTimeUpdate = useCallback(() => {
     const v = refVideo.current;
-    if (!v || phase !== "playing" || !guided) return;
-    const cp = checkpoints[current];
+    if (!v || phaseRef.current !== "playing" || !guided) return;
+    const cp = checkpoints[currentRef.current];
     if (cp && v.currentTime >= cp.timestamp_seconds) {
       v.pause();
-      if (camOk.current) setPhase("gating"); // no camera → just keep playing
-      else v.play().catch(() => { });
+      if (camOk.current) {
+        phaseRef.current = "gating";
+        setPhase("gating");
+      } else {
+        v.play().catch(() => { });
+      }
     }
-  }, [phase, checkpoints, current, guided]);
+  }, [checkpoints, guided]);
 
   return (
     <div className="practice immersive">
@@ -310,6 +323,23 @@ export default function Practice({ movementId, styleId, onExit }: Props) {
             <div className="mm-threshold" style={{ bottom: `${difficulty}%` }} />
           </div>
           <div className="mm-num">{score !== null ? Math.round(score) : "—"}</div>
+          <button
+            className="mm-skip-btn"
+            style={{
+              marginTop: "8px",
+              background: "rgba(30, 40, 55, 0.85)",
+              color: "#ffd23f",
+              border: "1px solid #ffd23f",
+              borderRadius: "8px",
+              padding: "4px 8px",
+              fontSize: "11px",
+              cursor: "pointer",
+            }}
+            onClick={advance}
+            title="Skip to next posture"
+          >
+            Skip ➔
+          </button>
         </div>
       )}
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import SkeletonOverlay from "../components/authoring/SkeletonOverlay";
 import TimelineEditor from "../components/authoring/TimelineEditor";
-import { detectImage, initPoseImage, LANDMARK_NAMES } from "../lib/pose";
+import { detect, detectImage, initPose, initPoseImage, LANDMARK_NAMES } from "../lib/pose";
 import { measureFps, seekTo, seekToFrame, stepFrame } from "../lib/video";
 import {
   AUDIT_PASS, AuditedCheckpoint, LM, TOLERANCE_DEFAULT, TOLERANCE_MAX, TOLERANCE_MIN,
@@ -60,6 +60,7 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
   const [videoSrc, setVideoSrc] = useState<string>(src ?? "");
   const [selectedJoint, setSelectedJoint] = useState<number | null>(null);
+  const [liveLandmarks, setLiveLandmarks] = useState<LM[] | null>(null);
   const [ready, setReady] = useState(false);
   const [fps, setFps] = useState(30);
   const [duration, setDuration] = useState(0);
@@ -82,13 +83,41 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
 
   const sel = checkpoints.find((c) => c.index === selected) ?? null;
 
-  // Load the pose model once. Surface failure instead of silently pretending
-  // it worked — a broken detector then said "no pose detected" forever.
+  // Load pose models (IMAGE for static audit, VIDEO for live tracking).
   useEffect(() => {
-    initPoseImage()
+    Promise.all([initPoseImage(), initPose()])
       .then(() => setReady(true))
       .catch((e) => { setReady(true); setBusy("pose model failed to load: " + String(e)); });
   }, []);
+
+  // Real-time pose tracking over the video when no marker is currently selected.
+  useEffect(() => {
+    let animId: number | null = null;
+    let lastT = 0;
+    const v = videoEl;
+    if (!v) return;
+
+    const loop = (now: number) => {
+      if (now - lastT > 65 && v.videoWidth > 0 && v.readyState >= 2) {
+        lastT = now;
+        if (selected === null) {
+          let raw: number[][] | null = null;
+          if (!v.paused) {
+            raw = detect(v, v.currentTime * 1000);
+          } else {
+            raw = detectImage(v);
+          }
+          if (raw) setLiveLandmarks(toLM(raw));
+        }
+      }
+      animId = requestAnimationFrame(loop);
+    };
+
+    animId = requestAnimationFrame(loop);
+    return () => {
+      if (animId) cancelAnimationFrame(animId);
+    };
+  }, [videoEl, selected]);
 
   // If no movement was passed in, offer the owner's catalog to pick from.
   useEffect(() => {
@@ -419,7 +448,7 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
         />
         <SkeletonOverlay
           video={videoEl}
-          landmarks={sel ? sel.auditedCoordinates : null}
+          landmarks={sel ? sel.auditedCoordinates : liveLandmarks}
           editable={selected !== null}
           onChange={onOverlayChange}
           selected={selectedJoint}
