@@ -53,18 +53,26 @@ export async function initPoseImage(): Promise<void> {
  */
 let lastTs = -1;
 export function detect(video: HTMLVideoElement, timestampMs: number): number[][] | null {
-  if (!landmarker) return null;
-  try {
-    // VIDEO mode requires strictly increasing timestamps.
-    const ts = Math.max(Math.floor(timestampMs), lastTs + 1);
-    lastTs = ts;
-    const res = landmarker.detectForVideo(video, ts);
-    const lms = res.landmarks?.[0];
-    if (!lms || lms.length < 33) return null;
-    return lms.map((l) => [l.x, l.y, l.z, l.visibility ?? 1]);
-  } catch {
-    return null;
+  if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null;
+  // If video looped back to start or seeked backwards, reset timestamp tracker
+  if (timestampMs < lastTs - 500) {
+    lastTs = -1;
   }
+  if (landmarker) {
+    try {
+      // VIDEO mode requires strictly increasing timestamps.
+      const ts = Math.max(Math.floor(timestampMs), lastTs + 1);
+      lastTs = ts;
+      const res = landmarker.detectForVideo(video, ts);
+      const lms = res.landmarks?.[0];
+      if (lms && lms.length >= 33) {
+        return lms.map((l) => [l.x, l.y, l.z, l.visibility ?? 1]);
+      }
+    } catch {
+      // Fallback to detectImage if VIDEO mode hiccuped
+    }
+  }
+  return detectImage(video);
 }
 
 let offscreenCanvas: HTMLCanvasElement | null = null;
@@ -176,6 +184,81 @@ const REGION_OF: Record<number, string> = (() => {
   for (const [name, idxs] of Object.entries(REGIONS)) for (const i of idxs) if (!(i in m)) m[i] = name;
   return m;
 })();
+
+const _L_SHOULDER = 11, _R_SHOULDER = 12, _L_HIP = 23, _R_HIP = 24;
+
+function normPoints(pts: number[][]): [number, number][] {
+  const hipX = (pts[_L_HIP][0] + pts[_R_HIP][0]) / 2;
+  const hipY = (pts[_L_HIP][1] + pts[_R_HIP][1]) / 2;
+  const shoX = (pts[_L_SHOULDER][0] + pts[_R_SHOULDER][0]) / 2;
+  const shoY = (pts[_L_SHOULDER][1] + pts[_R_SHOULDER][1]) / 2;
+  let torso = Math.hypot(shoX - hipX, shoY - hipY);
+  if (torso < 1e-3) torso = 1.0;
+  return pts.map(([x, y]) => [(x - hipX) / torso, (y - hipY) / torso]);
+}
+
+function distToScore(meanDist: number): number {
+  return Math.round(Math.max(0, Math.min(100, 100 * (1.0 - meanDist / 0.5))) * 10) / 10;
+}
+
+export interface ClientMatchResult {
+  score: number;
+  matched: boolean;
+  regionScores: Record<string, number>;
+}
+
+/**
+ * Real-time client-side pose comparison matching pose.py's authoritative logic.
+ * Translates and normalizes torso scale, weights by visibility, and computes
+ * per-region and overall scores instantly on-device for 60fps responsive gating.
+ */
+export function calculatePoseMatch(
+  refLandmarks: number[][],
+  attLandmarks: number[][],
+  threshold = 70,
+): ClientMatchResult {
+  if (!refLandmarks || refLandmarks.length < 33 || !attLandmarks || attLandmarks.length < 33) {
+    return { score: 0, matched: false, regionScores: {} };
+  }
+
+  const refNorm = normPoints(refLandmarks);
+  const attNorm = normPoints(attLandmarks);
+
+  const dists: number[] = new Array(33);
+  const weights: number[] = new Array(33);
+  let totalWeight = 0;
+  let weightedDistSum = 0;
+
+  for (let i = 0; i < 33; i++) {
+    const d = Math.hypot(refNorm[i][0] - attNorm[i][0], refNorm[i][1] - attNorm[i][1]);
+    dists[i] = d;
+    const v = Math.max(0.1, Math.min(1, attLandmarks[i][3] ?? 1));
+    weights[i] = v;
+    totalWeight += v;
+    weightedDistSum += d * v;
+  }
+
+  const overallMeanDist = totalWeight > 0 ? weightedDistSum / totalWeight : 1.0;
+  const score = distToScore(overallMeanDist);
+
+  const regionScores: Record<string, number> = {};
+  for (const [name, idxs] of Object.entries(REGIONS)) {
+    let rSum = 0;
+    let rWeight = 0;
+    for (const idx of idxs) {
+      rSum += dists[idx] * weights[idx];
+      rWeight += weights[idx];
+    }
+    const rMean = rWeight > 0 ? rSum / rWeight : 1.0;
+    regionScores[name] = distToScore(rMean);
+  }
+
+  return {
+    score,
+    matched: score >= threshold,
+    regionScores,
+  };
+}
 
 // score 0..100 → red→green hue
 function scoreColor(score: number | undefined, alpha = 1): string {

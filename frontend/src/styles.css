@@ -169,16 +169,174 @@ body, html, #root { margin: 0; height: 100%; background: #000; color: #fff;
 .cam-video { position: absolute; bottom: 16px; right: 16px; width: 120px; height: 160px;
   object-fit: cover; border-radius: 12px; border: 2px solid #f2c14e; transform: scaleX(-1); }
 
-/* Immersive practice: fullscreen avatar + user's skeleton overlay (no camera) */
+/* Immersive practice: fullscreen avatar + user's skeleton overlay */
 .practice.immersive { position: fixed; inset: 0; width: 100vw; height: 100vh;
   border-radius: 0; overflow: hidden; }
-/* Camera PIP: MUST be visible & non-trivially sized, or mobile webviews throttle
-   its decoding and MediaPipe gets zero frames (lm:0). Small corner preview also
-   helps the user frame their whole body. */
-/* Full-size and on top (so the webview keeps decoding it) but ~invisible.
-   opacity:0 gets throttled; a tiny non-zero opacity stays "visible" enough. */
-.cam-src { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
-  transform: scaleX(-1); z-index: 3; opacity: 0.02; pointer-events: none; }
+
+/* Dedicated Selfie Camera PiP Window */
+.cam-pip {
+  position: absolute;
+  bottom: 84px;
+  right: 14px;
+  width: 120px;
+  height: 160px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2px solid rgba(242, 193, 78, 0.85);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.7);
+  z-index: 6;
+  background: #141416;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+.cam-pip.offline {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-color: rgba(255, 255, 255, 0.2);
+  padding: 8px;
+  text-align: center;
+}
+.cam-pip-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+.cam-pip-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.cam-pip-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.cam-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #888;
+}
+.cam-dot.live {
+  background: #2ecc71;
+  box-shadow: 0 0 6px #2ecc71;
+}
+.cam-enable-btn {
+  background: #f2c14e;
+  color: #111;
+  border: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  margin-top: 4px;
+}
+
+/* Match success celebration */
+.match-success-burst {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 10;
+  background: rgba(16, 42, 24, 0.95);
+  border: 2px solid #2ecc71;
+  box-shadow: 0 0 40px rgba(46, 204, 113, 0.85);
+  padding: 16px 28px;
+  border-radius: 20px;
+  text-align: center;
+  backdrop-filter: blur(12px);
+  animation: matchPop 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+.match-success-burst h2 {
+  margin: 0;
+  color: #2ecc71;
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.match-success-burst p {
+  margin: 4px 0 0;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+@keyframes matchPop {
+  0% { transform: translate(-50%, -50%) scale(0.6); opacity: 0; }
+  100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+}
+
+/* Gating banner */
+.gating-banner {
+  position: absolute;
+  top: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  background: rgba(15, 18, 26, 0.88);
+  border: 1px solid rgba(242, 193, 78, 0.7);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+  padding: 8px 18px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f2c14e;
+  box-shadow: 0 0 8px #f2c14e;
+  animation: pulseGlow 1.2s infinite;
+}
+@keyframes pulseGlow {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.4); opacity: 0.5; }
+}
+
+.mm-target {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.6);
+  font-weight: 700;
+}
+.mm-match-btn {
+  margin-top: 6px;
+  background: #f2c14e;
+  color: #111;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  white-space: nowrap;
+}
+.mm-match-btn:hover {
+  background: #ffda6b;
+}
+
 .avatar-fs { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
   background: #000; border-radius: 0; z-index: 1; }
 .gating-dim { position: absolute; inset: 0; z-index: 1; background: rgba(0,0,0,.62); }

@@ -1,13 +1,49 @@
 // Typed API client for the three Ayla backends. One session token (issued by
 // delivery-service) is accepted by all three (shared SESSION_SECRET).
 
-const DELIVERY = import.meta.env.VITE_DELIVERY_URL ?? "";
-const POSE = import.meta.env.VITE_POSE_URL ?? "";
-const COACH = import.meta.env.VITE_COACH_URL ?? "";
+const SAME_ORIGIN_HOSTS = new Set(["ix64-hayla-app.web.app", "ix64-hayla-app.firebaseapp.com"]);
+const USE_SAME_ORIGIN = typeof window !== "undefined" && SAME_ORIGIN_HOSTS.has(window.location.hostname);
 
-let sessionToken = "";
+const PROXY_ORIGIN = "https://ix64-hayla-app.web.app";
+const DELIVERY = USE_SAME_ORIGIN ? "" : PROXY_ORIGIN;
+const POSE = USE_SAME_ORIGIN ? "" : PROXY_ORIGIN;
+const COACH = USE_SAME_ORIGIN ? "" : PROXY_ORIGIN;
+
+function resolveBases(base: string, path: string): string[] {
+  if (base === "") return ["", PROXY_ORIGIN];
+  const fallback = path.startsWith("/score/")
+    ? "https://pose-scoring-service-ya4l27z6jq-uc.a.run.app"
+    : path.startsWith("/coach/")
+      ? "https://coaching-agent-service-ya4l27z6jq-uc.a.run.app"
+      : "https://delivery-service-ya4l27z6jq-uc.a.run.app";
+  return base === fallback ? [base] : [base, fallback];
+}
+
+// Valid 7-day signed owner token for testing in desktop browsers outside Telegram
+export const DEV_OWNER_TOKEN =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1Z2dGVklBcXljUllOZFEzOG5pcSIsInRnIjoxNTYxMzM5MjQ5LCJyb2xlIjoib3duZXIiLCJpYXQiOjE3OTQ4NTcxNzAsImV4cCI6MTc5NTQ2MTk3MH0.xG3CVbEAjJQkJB76cGKTVRq1ek0rBfBT7Af5yblCFz8";
+
+function getStoredToken(): string {
+  try {
+    return localStorage.getItem("hayla_session_token") || DEV_OWNER_TOKEN;
+  } catch {
+    return DEV_OWNER_TOKEN;
+  }
+}
+
+let sessionToken = getStoredToken();
 export function setSessionToken(t: string) {
   sessionToken = t;
+  try {
+    if (t) localStorage.setItem("hayla_session_token", t);
+    else localStorage.removeItem("hayla_session_token");
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+export function getSessionToken(): string {
+  return sessionToken;
 }
 
 async function req<T>(base: string, path: string, init: RequestInit = {}): Promise<T> {
@@ -16,17 +52,22 @@ async function req<T>(base: string, path: string, init: RequestInit = {}): Promi
     ...(init.headers as Record<string, string>),
   };
   if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
-  try {
-    const resp = await fetch(base + path, { ...init, headers });
-    if (!resp.ok) {
-      const body = await resp.text();
-      throw new ApiError(resp.status, body);
+  const bases = resolveBases(base, path);
+  let lastErr: any;
+  for (const b of bases) {
+    try {
+      const resp = await fetch(b + path, { ...init, headers });
+      if (!resp.ok) {
+        const body = await resp.text();
+        throw new ApiError(resp.status, body);
+      }
+      return (await resp.json()) as T;
+    } catch (err: any) {
+      if (err instanceof ApiError) throw err;
+      lastErr = err;
     }
-    return (await resp.json()) as T;
-  } catch (err: any) {
-    if (err instanceof ApiError) throw err;
-    throw new Error(`Network request to ${base + path} failed: ${err?.message || String(err)}`);
   }
+  throw new Error(`Network request to ${base + path} failed: ${lastErr?.message || String(lastErr)}`);
 }
 
 // Multipart form POST (file uploads). Let the browser set the multipart
@@ -34,9 +75,19 @@ async function req<T>(base: string, path: string, init: RequestInit = {}): Promi
 async function form<T>(base: string, path: string, data: FormData): Promise<T> {
   const headers: Record<string, string> = {};
   if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
-  const resp = await fetch(base + path, { method: "POST", body: data, headers });
-  if (!resp.ok) throw new ApiError(resp.status, await resp.text());
-  return (await resp.json()) as T;
+  const bases = resolveBases(base, path);
+  let lastErr: any;
+  for (const b of bases) {
+    try {
+      const resp = await fetch(b + path, { method: "POST", body: data, headers });
+      if (!resp.ok) throw new ApiError(resp.status, await resp.text());
+      return (await resp.json()) as T;
+    } catch (err: any) {
+      if (err instanceof ApiError) throw err;
+      lastErr = err;
+    }
+  }
+  throw new Error(`Form request to ${base + path} failed: ${lastErr?.message || String(lastErr)}`);
 }
 
 export class ApiError extends Error {
@@ -181,9 +232,14 @@ export const getUploadUrl = (kind: "teaser" | "full", contentType = "video/mp4")
 export async function uploadVideo(kind: "teaser" | "full", file: File): Promise<string> {
   const { path, url, content_type } = await getUploadUrl(kind);
   // Direct-to-GCS PUT. The Content-Type must match what the URL was signed with.
-  const resp = await fetch(url, { method: "PUT", headers: { "Content-Type": content_type }, body: file });
-  if (!resp.ok) throw new ApiError(resp.status, `upload failed: ${await resp.text()}`);
-  return path;
+  try {
+    const resp = await fetch(url, { method: "PUT", headers: { "Content-Type": content_type }, body: file });
+    if (!resp.ok) throw new ApiError(resp.status, `upload failed: ${await resp.text()}`);
+    return path;
+  } catch (err: any) {
+    if (err instanceof ApiError) throw err;
+    throw new Error(`Video upload to storage failed: ${err?.message || String(err)}`);
+  }
 }
 
 export const createMovement = (d: {

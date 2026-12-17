@@ -8,7 +8,7 @@ import {
   cloneLM, correctionMagnitude, fromLM, toLM, validatePose,
 } from "../lib/audit";
 import {
-  CatMovement, getCatalog, getFullVideo, getReference, saveAuditedReference,
+  CatMovement, createMovement, getCatalog, getFullVideo, getReference, saveAuditedReference, uploadVideo,
 } from "../api/client";
 
 // Draft autosave: the Studio runs in a Telegram webview where an accidental
@@ -72,6 +72,11 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
   const [playing, setPlaying] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [movements, setMovements] = useState<CatMovement[]>([]);
+  const [styles, setStyles] = useState<{ style_id: string; name: string }[]>([]);
+  const [newCourseName, setNewCourseName] = useState("");
+  const [newCourseStyle, setNewCourseStyle] = useState("");
+  const [newCoursePrice, setNewCoursePrice] = useState(1);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
   const [boundMovement, setBoundMovement] = useState(movementId ?? "");
   const [boundStyle, setBoundStyle] = useState(styleId ?? "");
   const nextId = useRef(0);
@@ -122,8 +127,16 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
   // If no movement was passed in, offer the owner's catalog to pick from.
   useEffect(() => {
     if (movementId || src) return;
-    getCatalog().then((c) => setMovements(c.movements)).catch(() => { });
-  }, [movementId, src]);
+    getCatalog()
+      .then((c) => {
+        setMovements(c.movements);
+        setStyles(c.styles);
+        if (c.styles.length && !newCourseStyle) {
+          setNewCourseStyle(c.styles[0].style_id);
+        }
+      })
+      .catch(() => { });
+  }, [movementId, src, newCourseStyle]);
 
   // Bind a movement: its /full response carries both the style_id and the video.
   // An unsaved draft for this movement is restored automatically.
@@ -202,6 +215,8 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
+    setVideoFile(f);
+    setNewCourseName(f.name.replace(/\.[^/.]+$/, ""));
     setPlaying(false);
     setCheckpoints([]); setSelected(null); setSelectedJoint(null); setSaved(false); setBusy("");
     const url = URL.createObjectURL(f);
@@ -248,14 +263,15 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
       }
       const original = lms;
       const audited = cloneLM(lms);
+      const auditScore = validatePose(audited).auditScore;
       const cp: AuditedCheckpoint = {
         index: nextId.current++,
         mediaTime: fi.mediaTime,
         originalCoordinates: original,
         auditedCoordinates: audited,
-        auditScore: validatePose(audited).auditScore,
+        auditScore,
         correctionMagnitude: 0,
-        audited: false,
+        audited: auditScore >= AUDIT_PASS,
         tolerance: TOLERANCE_DEFAULT,
       };
       setCheckpoints((cs) => [...cs, cp]);
@@ -329,13 +345,46 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
   }, [selected]);
 
   const save = useCallback(async () => {
-    if (!boundMovement || !boundStyle) { setBusy("pick a movement first — cannot save"); return; }
     const ordered = [...checkpoints].sort((a, b) => a.mediaTime - b.mediaTime);
     if (!ordered.length) { setBusy("add at least one checkpoint"); return; }
-    if (!ordered.every((c) => c.audited)) { setBusy("audit every checkpoint before saving"); return; }
-    setBusy("saving…");
+    if (!ordered.every((c) => c.audited || c.auditScore >= AUDIT_PASS)) { setBusy("audit every checkpoint before saving"); return; }
+
+    let targetMovement = boundMovement;
+    let targetStyle = boundStyle;
+
+    // If authoring from a direct uploaded file without a pre-existing movement, create the course first
+    if (!targetMovement) {
+      if (!videoFile) {
+        setBusy("pick a movement or upload a video file first");
+        return;
+      }
+      setBusy("uploading video to storage…");
+      try {
+        const fullPath = await uploadVideo("full", videoFile);
+        const teaserPath = await uploadVideo("teaser", videoFile);
+        setBusy("creating new course…");
+        const effectiveStyle = newCourseStyle || styles[0]?.style_id || "AQb6lkPW7jH2RPOI4qvK";
+        const created = await createMovement({
+          name: newCourseName || "New Course",
+          description: "",
+          styleId: effectiveStyle,
+          priceStars: newCoursePrice,
+          teaserPath,
+          fullPath,
+        });
+        targetMovement = created.movement_id;
+        targetStyle = effectiveStyle;
+        setBoundMovement(targetMovement);
+        setBoundStyle(targetStyle);
+      } catch (uploadErr) {
+        setBusy("failed to create course: " + String(uploadErr));
+        return;
+      }
+    }
+
+    setBusy("saving audited reference…");
     try {
-      await saveAuditedReference(boundMovement, boundStyle, ordered.map((c, i) => ({
+      await saveAuditedReference(targetMovement, targetStyle, ordered.map((c, i) => ({
         index: i,
         timestamp_seconds: c.mediaTime,
         landmarks: fromLM(c.auditedCoordinates),
@@ -344,10 +393,10 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
         correction_magnitude: c.correctionMagnitude,
         tolerance: c.tolerance,
       })));
-      try { localStorage.removeItem(draftKey(boundMovement)); } catch { /* best-effort */ }
+      try { localStorage.removeItem(draftKey(targetMovement)); } catch { /* best-effort */ }
       setBusy(""); setSaved(true);
     } catch (e) { setBusy("save failed: " + String(e)); }
-  }, [boundMovement, boundStyle, checkpoints]);
+  }, [boundMovement, boundStyle, checkpoints, videoFile, newCourseName, newCourseStyle, newCoursePrice, styles]);
 
   // Autosave the working set on every change so a refresh never loses work.
   useEffect(() => {
@@ -418,6 +467,45 @@ export default function AuthorStudio({ movementId, styleId, src, onExit }: Props
               Or upload video
               <input type="file" accept="video/*" onChange={onFile} />
             </label>
+          )}
+          {!boundMovement && videoSrc && (
+            <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", margin: "6px 0", padding: "8px 12px", background: "rgba(255,255,255,0.06)", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.12)" }}>
+              <span style={{ fontSize: "12px", fontWeight: 600, color: "#f2c14e" }}>New Course:</span>
+              <label style={{ fontSize: "12px", color: "#ccc", display: "flex", alignItems: "center", gap: "4px" }}>
+                Name
+                <input
+                  type="text"
+                  placeholder="Course name"
+                  value={newCourseName}
+                  onChange={(e) => setNewCourseName(e.target.value)}
+                  style={{ padding: "4px 8px", background: "#111", border: "1px solid #444", color: "#fff", borderRadius: "4px", fontSize: "12px" }}
+                />
+              </label>
+              {styles.length > 0 && (
+                <label style={{ fontSize: "12px", color: "#ccc", display: "flex", alignItems: "center", gap: "4px" }}>
+                  Style
+                  <select
+                    value={newCourseStyle}
+                    onChange={(e) => setNewCourseStyle(e.target.value)}
+                    style={{ padding: "4px 8px", background: "#111", border: "1px solid #444", color: "#fff", borderRadius: "4px", fontSize: "12px" }}
+                  >
+                    {styles.map((s) => (
+                      <option key={s.style_id} value={s.style_id}>{s.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label style={{ fontSize: "12px", color: "#ccc", display: "flex", alignItems: "center", gap: "4px" }}>
+                Price ⭐
+                <input
+                  type="number"
+                  min={0}
+                  value={newCoursePrice}
+                  onChange={(e) => setNewCoursePrice(+e.target.value)}
+                  style={{ width: "55px", padding: "4px 8px", background: "#111", border: "1px solid #444", color: "#fff", borderRadius: "4px", fontSize: "12px" }}
+                />
+              </label>
+            </div>
           )}
           {boundMovement && (
             <>

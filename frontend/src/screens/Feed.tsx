@@ -7,7 +7,7 @@ import { SettingsIcon, WalletIcon } from "../components/icons";
 interface Props {
   isOwner: boolean;
   userId: string;
-  onOpenAdmin: () => void;
+  onOpenAdmin: (tab?: "overview" | "studio" | "users") => void;
   onPractice: (movementId: string, styleId: string) => void;
 }
 
@@ -51,7 +51,7 @@ export default function Feed({ isOwner, userId, onOpenAdmin, onPractice }: Props
     <button
       className="wallet-btn"
       aria-label={isOwner ? "Admin Studio" : "Wallet"}
-      onClick={() => (isOwner ? onOpenAdmin() : setWalletOpen(true))}
+      onClick={() => (isOwner ? onOpenAdmin("studio") : setWalletOpen(true))}
     >
       {isOwner ? <SettingsIcon /> : <WalletIcon />}
     </button>
@@ -78,7 +78,7 @@ export default function Feed({ isOwner, userId, onOpenAdmin, onPractice }: Props
               cursor: "pointer",
               fontWeight: 600,
             }}
-            onClick={onOpenAdmin}
+            onClick={() => onOpenAdmin("studio")}
           >
             Open Studio
           </button>
@@ -102,7 +102,7 @@ export default function Feed({ isOwner, userId, onOpenAdmin, onPractice }: Props
           <button
             className="practice"
             style={{ cursor: "pointer", padding: "12px 24px", fontSize: "15px" }}
-            onClick={onOpenAdmin}
+            onClick={() => onOpenAdmin("studio")}
           >
             Open Studio
           </button>

@@ -1,6 +1,33 @@
 {
   "hosting": [
     {
+      "site": "ix64-hayla-app",
+      "public": "frontend/dist",
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "rewrites": [
+        { "source": "/auth/**", "run": { "serviceId": "delivery-service", "region": "us-central1" } },
+        { "source": "/feed", "run": { "serviceId": "delivery-service", "region": "us-central1" } },
+        { "source": "/movement/**", "run": { "serviceId": "delivery-service", "region": "us-central1" } },
+        { "source": "/playback/**", "run": { "serviceId": "delivery-service", "region": "us-central1" } },
+        { "source": "/payment/**", "run": { "serviceId": "delivery-service", "region": "us-central1" } },
+        { "source": "/me/**", "run": { "serviceId": "delivery-service", "region": "us-central1" } },
+        { "source": "/admin/**", "run": { "serviceId": "delivery-service", "region": "us-central1" } },
+        { "source": "/score/**", "run": { "serviceId": "pose-scoring-service", "region": "us-central1" } },
+        { "source": "/coach/**", "run": { "serviceId": "coaching-agent-service", "region": "us-central1" } },
+        { "source": "**", "destination": "/index.html" }
+      ],
+      "headers": [
+        {
+          "source": "**/*.@(js|css|wasm)",
+          "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+        },
+        {
+          "source": "**",
+          "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+        }
+      ]
+    },
+    {
       "site": "ix64-hayla",
       "public": "frontend/dist",
       "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],

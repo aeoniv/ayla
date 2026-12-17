@@ -14,12 +14,13 @@ type Tab = "overview" | "studio" | "users";
 
 // Owner dashboard: Overview (KPIs + earnings) / Studio (content) / Users.
 export default function Admin(
-  { onExit, onOpenAuthor }: {
+  { onExit, onOpenAuthor, initialTab }: {
     onExit: () => void;
     onOpenAuthor?: (movementId?: string) => void;
+    initialTab?: Tab;
   },
 ) {
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>(initialTab || "overview");
   const [cat, setCat] = useState<Catalog | null>(null);
   const [rev, setRev] = useState<Revenue | null>(null);
   const [users, setUsers] = useState<AdminUser[] | null>(null);
@@ -680,6 +681,7 @@ function EditMovement({
       </label>
       <div className="btn-row">
         <button
+          type="button"
           disabled={busy || !ready}
           onClick={() => onSave({ name, description, styleId: style, priceStars: price, teaser, full })}
         >
@@ -746,6 +748,7 @@ function EditVariant({
       </label>
       <div className="btn-row">
         <button
+          type="button"
           disabled={busy || !ready}
           onClick={() => onSave({ styleId: style, avatarId: avatar, priceStars: price, teaser, full })}
         >

@@ -147,7 +147,7 @@ async def payment_webhook(request: Request):
                         [
                             {
                                 "text": "🧘 Open Hayla",
-                                "web_app": {"url": "https://ix64-hayla.web.app/"},
+                                "web_app": {"url": "https://ix64-hayla-app.web.app/"},
                             }
                         ]
                     ]
